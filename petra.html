@@ -1989,7 +1989,97 @@
         tourPending = false;
         flyToDestination('colonnade');
       });
+// خريطة البتراء التفاعلية
+const mapStyle = document.createElement('style');
+mapStyle.textContent = `
+#petraMapBtn {
+ position:fixed;top:105px;left:14px;z-index:20;
+ background:#8f4935;color:white;border:1px solid #e7b18b;
+ border-radius:12px;padding:12px;font-size:15px;
+}
+#petraMap {
+ display:none;position:fixed;z-index:19;
+ top:155px;left:12px;width:min(92vw,360px);
+ padding:15px;border-radius:18px;
+ background:#302019;color:white;
+ border:1px solid #d49a73;
+ box-shadow:0 8px 30px #0009;
+}
+#petraMap h3 {color:#ffd19a;margin:4px 0 12px}
+#petraMap .mapArea {
+ height:290px;position:relative;overflow:hidden;
+ border-radius:14px;
+ background:linear-gradient(145deg,#9b5b49,#d59a75,#704238);
+}
+#petraMap .pin {
+ position:absolute;transform:translate(-50%,-50%);
+ background:#492b25;color:white;
+ border:1px solid #ffd19a;border-radius:10px;
+ padding:9px 7px;font-size:13px;font-weight:bold;
+}
+#petraMap .pin:active {background:#d17c48}
+#petraMap .mapClose {
+ float:left;background:#754333;color:white;
+ padding:7px 12px;
+}
+#petraMap .mapNote {font-size:12px;color:#f2c9a8}
+`;
+document.head.appendChild(mapStyle);
 
+const mapButton = document.createElement('button');
+mapButton.id = 'petraMapBtn';
+mapButton.textContent = '🗺️ خريطة البتراء';
+document.body.appendChild(mapButton);
+
+const mapPanel = document.createElement('div');
+mapPanel.id = 'petraMap';
+
+mapPanel.innerHTML = `
+<button class="mapClose">إغلاق ✕</button>
+<h3>🗺️ خريطة مدينة البتراء</h3>
+<div class="mapArea">
+ <button class="pin" style="left:50%;top:15%"
+ data-destination="treasury">الخزنة</button>
+ <button class="pin" style="left:50%;top:40%"
+ data-tour="true">السيق</button>
+ <button class="pin" style="left:80%;top:23%"
+ data-destination="monastery">الدير</button>
+ <button class="pin" style="left:20%;top:58%"
+ data-destination="theatre">المسرح</button>
+ <button class="pin" style="left:78%;top:62%"
+ data-destination="royaltombs">المدافن الملكية</button>
+ <button class="pin" style="left:50%;top:83%"
+ data-destination="colonnade">شارع الأعمدة</button>
+</div>
+<p class="mapNote">
+اختر معلماً للانتقال إليه في الجولة ثلاثية الأبعاد.
+المخطط توضيحي وليس خريطة جغرافية دقيقة.
+</p>
+`;
+
+document.body.appendChild(mapPanel);
+
+mapButton.addEventListener('click', () => {
+ mapPanel.style.display =
+ mapPanel.style.display === 'block' ? 'none' : 'block';
+});
+
+mapPanel.querySelector('.mapClose').addEventListener('click', () => {
+ mapPanel.style.display = 'none';
+});
+
+mapPanel.querySelectorAll('[data-destination]').forEach(button => {
+ button.addEventListener('click', () => {
+  mapPanel.style.display = 'none';
+  tourPending = false;
+  flyToDestination(button.dataset.destination);
+ });
+});
+
+mapPanel.querySelector('[data-tour]').addEventListener('click', () => {
+ mapPanel.style.display = 'none';
+ tourButton.click();
+});
       function animate(time) {
         requestAnimationFrame(animate);
         if (time - lastFrame < (isMobile ? 1000 / 30 : 1000 / 60)) return;
