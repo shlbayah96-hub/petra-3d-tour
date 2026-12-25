@@ -1,0 +1,2074 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>اكتشف البتراء</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23a94d2b'/%3E%3Cpath d='M12 48h40L32 14z' fill='%23ffd19a'/%3E%3C/svg%3E">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      background: #24140f;
+      color: white;
+    }
+    #app { position: fixed; inset: 0; }
+    canvas { display: block; touch-action: none; }
+    .top {
+      position: absolute;
+      top: 15px;
+      right: 15px;
+      left: 15px;
+      padding: 15px;
+      border-radius: 15px;
+      background: #24140fbb;
+      text-align: center;
+      backdrop-filter: blur(8px);
+      pointer-events: none;
+    }
+    .top h2 { margin: 0; color: #ffd19a; }
+    .top p { margin: 7px 0 0; font-size: 13px; }
+    .controls {
+      position: absolute;
+      right: 0;
+      bottom: 25px;
+      left: 0;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 8px;
+    }
+    button {
+      border: 0;
+      border-radius: 12px;
+      padding: 13px 19px;
+      background: #a94d2b;
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:focus-visible { outline: 2px solid #ffd19a; outline-offset: 3px; }
+    #tour { background: #7f3b2d; }
+    #monastery { background: #69402f; }
+    #theatre { background: #834639; }
+    #royaltombs { background: #75463f; }
+    #colonnade { background: #80513a; }
+    @media (max-width: 480px) {
+      .controls { bottom: 18px; gap: 5px 6px; padding: 0 6px; }
+      button { padding: 11px 11px; font-size: 14px; }
+      #info { bottom: 126px; }
+    }
+    .info {
+      position: absolute;
+      right: 15px;
+      bottom: 90px;
+      left: 15px;
+      color: #ffe1bd;
+      font-size: 13px;
+      text-align: center;
+      pointer-events: none;
+    }
+    .load-status {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      z-index: 1;
+      width: min(90%, 420px);
+      padding: 16px 20px;
+      border: 1px solid #d99068;
+      border-radius: 14px;
+      background: #24140fee;
+      color: #ffe1bd;
+      text-align: center;
+      line-height: 1.6;
+      transform: translate(-50%, -50%);
+    }
+    .load-status.error { border-color: #ffb08d; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="load-status" class="load-status" role="status" aria-live="polite">
+    جارٍ تحميل المشهد ثلاثي الأبعاد...
+  </div>
+  <div class="top">
+    <h2>اكتشف البتراء 🇯🇴</h2>
+    <p>رحلة ثلاثية الأبعاد إلى المدينة الوردية</p>
+  </div>
+  <div class="info" id="info">اسحب الشاشة لتحريك الكاميرا</div>
+  <div class="controls">
+    <button id="left" type="button" aria-label="تدوير لليسار">↶</button>
+    <button id="home" type="button">الخزنة</button>
+    <button id="right" type="button" aria-label="تدوير لليمين">↷</button>
+    <button id="tour" type="button" aria-pressed="false">ابدأ الجولة</button>
+    <button id="monastery" type="button">الدير</button>
+    <button id="theatre" type="button">المسرح النبطي</button>
+    <button id="royaltombs" type="button">المدافن الملكية</button>
+    <button id="colonnade" type="button">شارع الأعمدة</button>
+  </div>
+
+  <script type="module">
+    const loadingStatus = document.getElementById('load-status');
+    let THREE;
+
+    try {
+      THREE = await import('./three.module.js');
+    } catch (error) {
+      loadingStatus.textContent =
+        'تعذر تحميل مكتبة المشهد ثلاثي الأبعاد من الملفات المحلية.';
+      loadingStatus.classList.add('error');
+      console.error('تعذر تحميل مكتبة Three.js المحلية.', error);
+    }
+
+    if (THREE) {
+      try {
+        initializeScene(THREE);
+        loadingStatus.remove();
+      } catch (error) {
+        loadingStatus.textContent =
+          'تم تحميل المكتبة، لكن تعذر تشغيل المشهد ثلاثي الأبعاد على هذا الجهاز.';
+        loadingStatus.classList.add('error');
+        console.error('تعذر تشغيل مشهد Petra ثلاثي الأبعاد.', error);
+      }
+    }
+
+    function initializeScene(THREE) {
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || innerWidth < 700;
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0xd8a08f);
+      scene.fog = new THREE.Fog(0xd8a08f, 42, 112);
+
+      const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.1, 220);
+      const treasuryTarget = new THREE.Vector3(0, 7.1, -10);
+      const monasteryTarget = new THREE.Vector3(72, 10.1, -70);
+      const theatreTarget = new THREE.Vector3(-68, 2.8, 72);
+      const royalTombsTarget = new THREE.Vector3(70, 8.5, 72);
+      const colonnadedTarget = new THREE.Vector3(-140, 5.4, -40);
+      const destinationViews = {
+        treasury: { target: treasuryTarget, radius: isMobile ? 39 : 27, height: 8.4 },
+        monastery: { target: monasteryTarget, radius: isMobile ? 56 : 38, height: 12.2 },
+        theatre: { target: theatreTarget, radius: isMobile ? 84 : 60, height: isMobile ? 46.5 : 34 },
+        royaltombs: { target: royalTombsTarget, radius: isMobile ? 112 : 40, height: isMobile ? 31.5 : 22.5 },
+        colonnade: { target: colonnadedTarget, radius: isMobile ? 70 : 40, height: isMobile ? 12.5 : 13 }
+      };
+      const destinationLabels = {
+        treasury: 'الخزنة',
+        monastery: 'الدير',
+        theatre: 'المسرح النبطي',
+        royaltombs: 'المدافن الملكية',
+        colonnade: 'شارع الأعمدة'
+      };
+      const target = treasuryTarget.clone();
+      let activeDestination = 'treasury';
+      let transition = null;
+      let tourPending = false;
+      let orbitRadius = destinationViews.treasury.radius;
+      let angle = 0;
+      let cameraHeight = 8.4;
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: !isMobile,
+        powerPreference: 'low-power',
+        precision: 'mediump'
+      });
+      const pixelRatio = () => Math.min(devicePixelRatio, isMobile ? 1.35 : 1.8);
+      renderer.setPixelRatio(pixelRatio());
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.04;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+      document.getElementById('app').appendChild(renderer.domElement);
+
+      scene.add(new THREE.HemisphereLight(0xffeadf, 0x703d3a, 1.8));
+      scene.add(new THREE.AmbientLight(0xffc9b8, 0.4));
+
+      const sun = new THREE.DirectionalLight(0xffd2b7, 2.75);
+      sun.position.set(-18, 27, 16);
+      sun.castShadow = true;
+      const shadowMapSize = isMobile ? 512 : 768;
+      sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+      sun.shadow.camera.left = -38;
+      sun.shadow.camera.right = 38;
+      sun.shadow.camera.top = 30;
+      sun.shadow.camera.bottom = -26;
+      sun.shadow.bias = -0.00025;
+      sun.shadow.normalBias = 0.035;
+      scene.add(sun);
+      const canyonFill = new THREE.DirectionalLight(0xffd7c8, 0.55);
+      canyonFill.position.set(12, 18, 8);
+      scene.add(canyonFill);
+
+      const sandDark = new THREE.Color(0x9f6254);
+      const sandMid = new THREE.Color(0xc18068);
+      const sandLight = new THREE.Color(0xd9a286);
+      const groundGeometry = new THREE.PlaneGeometry(320, 320, 128, 128);
+      const groundPositions = groundGeometry.attributes.position;
+      const groundColors = [];
+      const sandColor = new THREE.Color();
+      for (let i = 0; i < groundPositions.count; i++) {
+        const x = groundPositions.getX(i);
+        const z = groundPositions.getY(i);
+        const dune = Math.sin(x * 0.055 + z * 0.024) * 0.48
+          + Math.sin(z * 0.073 - x * 0.018) * 0.3
+          + Math.cos((x + z) * 0.11) * 0.12;
+        groundPositions.setZ(i, dune * 0.18);
+        const shade = THREE.MathUtils.clamp(0.48 + dune * 0.45, 0, 1);
+        if (shade < 0.52) {
+          sandColor.copy(sandDark).lerp(sandMid, shade / 0.52);
+        } else {
+          sandColor.copy(sandMid).lerp(sandLight, (shade - 0.52) / 0.48);
+        }
+        groundColors.push(sandColor.r, sandColor.g, sandColor.b);
+      }
+      groundGeometry.setAttribute('color', new THREE.Float32BufferAttribute(groundColors, 3));
+      groundGeometry.rotateX(-Math.PI / 2);
+      groundGeometry.computeVertexNormals();
+      const ground = new THREE.Mesh(
+        groundGeometry,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 })
+      );
+      ground.position.y = -0.22;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      const ridgeMaterial = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 1,
+        flatShading: false
+      });
+
+      function createRidgeGeometry(width, height, depth, seed) {
+        const segments = 16;
+        const levels = [
+          [0, 0.86],
+          [0.07, 1],
+          [0.2, 0.94],
+          [0.34, 0.82],
+          [0.49, 0.7],
+          [0.64, 0.56],
+          [0.79, 0.4],
+          [0.92, 0.22]
+        ];
+        const positions = [];
+        const colors = [];
+        const indices = [];
+        const rockTones = [
+          new THREE.Color(0x813e3f),
+          new THREE.Color(0x9e514b),
+          new THREE.Color(0xb86759)
+        ];
+
+        levels.forEach(([yRatio, radius], ring) => {
+          for (let i = 0; i < segments; i++) {
+            const theta = (i / segments) * Math.PI * 2;
+            const wobble = 0.84 + 0.16 * Math.sin(seed * 1.71 + i * 2.37 + ring * 0.8);
+            const r = radius * wobble;
+            positions.push(
+              Math.cos(theta) * width * r,
+              height * yRatio + Math.sin(seed + i * 1.9) * height * 0.012,
+              Math.sin(theta) * depth * r
+            );
+            const tone = rockTones[(i + ring + Math.floor(seed)) % rockTones.length];
+            const light = 0.82 + 0.2 * Math.sin(theta * 2 + seed) + ring * 0.018;
+            const color = tone.clone().multiplyScalar(THREE.MathUtils.clamp(light, 0.68, 1.12));
+            colors.push(color.r, color.g, color.b);
+          }
+        });
+
+        for (let ring = 0; ring < levels.length - 1; ring++) {
+          for (let i = 0; i < segments; i++) {
+            const bottom = ring * segments + i;
+            const nextBottom = ring * segments + (i + 1) % segments;
+            const top = (ring + 1) * segments + i;
+            const nextTop = (ring + 1) * segments + (i + 1) % segments;
+            indices.push(bottom, top, nextBottom, top, nextTop, nextBottom);
+          }
+        }
+
+        const apex = positions.length / 3;
+        positions.push(Math.sin(seed) * width * 0.08, height, Math.cos(seed) * depth * 0.08);
+        const apexColor = new THREE.Color(0xc77a68);
+        colors.push(apexColor.r, apexColor.g, apexColor.b);
+        const lastRing = (levels.length - 1) * segments;
+        for (let i = 0; i < segments; i++) {
+          indices.push(lastRing + i, apex, lastRing + (i + 1) % segments);
+        }
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geometry.setIndex(indices);
+        geometry.computeVertexNormals();
+        return geometry;
+      }
+
+      const ridgeLayout = [
+        [-36, -42, 17, 26, 10, 1],
+        [36, -44, 20, 31, 13, 2],
+        [-52, -8, 16, 34, 12, 3],
+        [52, -7, 18, 33, 13, 4],
+        [-40, 24, 18, 27, 12, 5],
+        [40, 18, 19, 30, 12, 6],
+        [-39, -57, 25, 38, 17, 7],
+        [39, -54, 27, 40, 18, 8],
+        [-9, -61, 21, 32, 15, 9],
+        [10, -63, 24, 35, 16, 10]
+      ];
+      ridgeLayout.forEach(([x, z, width, height, depth, seed]) => {
+        const ridge = new THREE.Mesh(createRidgeGeometry(width, height, depth, seed), ridgeMaterial);
+        ridge.position.set(x, -0.12, z);
+        ridge.castShadow = true;
+        ridge.receiveShadow = true;
+        scene.add(ridge);
+      });
+
+      const siqJoinZ = -7.1;
+      const siqStartZ = 50;
+      const canyonDark = new THREE.Color(0xbd766a);
+      const canyonLight = new THREE.Color(0xe5b0a0);
+
+      function siqCenterAt(z) {
+        const progress = THREE.MathUtils.clamp((z - siqJoinZ) / (siqStartZ - siqJoinZ), 0, 1);
+        const bend = Math.sin(progress * Math.PI * 2.15) * 1.7
+          + Math.sin(progress * Math.PI * 5.2) * 0.34;
+        return bend * Math.sin(progress * Math.PI);
+      }
+
+      function siqHalfWidthAt(z) {
+        return 2.8 + 5.8 * Math.exp(-Math.max(0, z - siqJoinZ) / 32);
+      }
+
+      function createSiqWall(side) {
+        const zSegments = 108;
+        const heightSegments = 14;
+        const rowSize = heightSegments + 1;
+        const positions = [];
+        const colors = [];
+        const uvs = [];
+        const indices = [];
+
+        for (let zi = 0; zi <= zSegments; zi++) {
+          const progress = zi / zSegments;
+          const z = siqJoinZ + (siqStartZ - siqJoinZ) * progress;
+          const center = siqCenterAt(z);
+          const halfWidth = siqHalfWidthAt(z);
+          const edgeNoise = Math.sin(z * 0.42 + side * 2.1) * 0.52
+            + Math.sin(z * 0.91 + side) * 0.24;
+          const wallHeight = 20 + 2.8 * Math.sin(z * 0.13 + side * 0.8)
+            + 1.8 * Math.sin(z * 0.31 + side * 2);
+
+          for (let yi = 0; yi <= heightSegments; yi++) {
+            const vertical = yi / heightSegments;
+            const strata = 0.5 + 0.5 * Math.sin(z * 0.46 + vertical * 18 + Math.sin(z * 0.2) * 1.5);
+            const grain = Math.sin(z * 1.3 + vertical * 8 + side) * 0.08;
+            const color = canyonDark.clone().lerp(canyonLight, 0.28 + strata * 0.35 + grain);
+            color.multiplyScalar(0.98 + vertical * 0.12);
+
+            const roughness = Math.sin(z * 0.76 + vertical * 4.2 + side) * 0.68
+              + Math.sin(z * 1.61 - vertical * 6.4) * 0.3;
+            const x = center + side * (
+              halfWidth + edgeNoise + vertical * vertical * 2.15 + roughness * vertical
+            );
+            const y = vertical * wallHeight
+              + Math.sin(z * 0.58 + vertical * 5 + side) * 0.32 * vertical;
+            positions.push(x, y, z);
+            colors.push(color.r, color.g, color.b);
+            uvs.push((z - siqJoinZ) * 0.09, vertical * wallHeight * 0.075);
+          }
+        }
+
+        for (let zi = 0; zi < zSegments; zi++) {
+          for (let yi = 0; yi < heightSegments; yi++) {
+            const a = zi * rowSize + yi;
+            const b = (zi + 1) * rowSize + yi;
+            const c = a + 1;
+            const d = b + 1;
+            if (side > 0) indices.push(a, b, c, b, d, c);
+            else indices.push(a, c, b, b, c, d);
+          }
+        }
+
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geometry.setIndex(indices);
+        geometry.computeVertexNormals();
+        const wall = new THREE.Mesh(
+          geometry,
+          new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 1,
+            side: THREE.DoubleSide
+          })
+        );
+        wall.castShadow = true;
+        wall.receiveShadow = !isMobile;
+        scene.add(wall);
+      }
+      createSiqWall(-1);
+      createSiqWall(1);
+
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 8; i++) {
+          const z = siqJoinZ + 5 + i * 7.1;
+          const width = 2.7 + (i % 3) * 0.38;
+          const outcrop = new THREE.Mesh(
+            createRidgeGeometry(width, 15 + (i % 4) * 2.3, 2.8 + (i % 2) * 0.7, 24 + i * 2 + side),
+            ridgeMaterial
+          );
+          outcrop.position.set(
+            siqCenterAt(z) + side * (siqHalfWidthAt(z) + width * 0.52),
+            -0.1,
+            z
+          );
+          outcrop.castShadow = true;
+          outcrop.receiveShadow = true;
+          scene.add(outcrop);
+        }
+      }
+
+      const pathSegments = 132;
+      const pathWidthSegments = 4;
+      const pathRowSize = pathWidthSegments + 1;
+      const pathPositions = [];
+      const pathColors = [];
+      const pathUvs = [];
+      const pathIndices = [];
+      const pathDark = new THREE.Color(0xb5755c);
+      const pathPale = new THREE.Color(0xd29a75);
+      for (let zi = 0; zi <= pathSegments; zi++) {
+        const progress = zi / pathSegments;
+        const z = siqJoinZ + (siqStartZ - siqJoinZ) * progress;
+        const center = siqCenterAt(z);
+        const halfPath = 1.82 + 0.42 * Math.exp(-(z - siqJoinZ) / 4.5);
+        for (let xi = 0; xi <= pathWidthSegments; xi++) {
+          const across = xi / pathWidthSegments * 2 - 1;
+          const grit = Math.sin(z * 1.7 + xi * 5.3) * 0.08;
+          const tone = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(z * 0.7 + xi * 1.8)) + grit;
+          const color = pathDark.clone().lerp(pathPale, THREE.MathUtils.clamp(tone, 0, 1));
+          pathPositions.push(
+            center + across * halfPath,
+            -0.04 + Math.sin(z * 0.19 + center) * 0.035 + Math.cos(z * 0.36) * 0.018,
+            z
+          );
+          pathColors.push(color.r, color.g, color.b);
+          pathUvs.push(xi / pathWidthSegments, progress * 8);
+        }
+      }
+      for (let zi = 0; zi < pathSegments; zi++) {
+        for (let xi = 0; xi < pathWidthSegments; xi++) {
+          const a = zi * pathRowSize + xi;
+          const b = (zi + 1) * pathRowSize + xi;
+          const c = a + 1;
+          const d = b + 1;
+          pathIndices.push(a, c, b, b, c, d);
+        }
+      }
+      const pathGeometry = new THREE.BufferGeometry();
+      pathGeometry.setAttribute('position', new THREE.Float32BufferAttribute(pathPositions, 3));
+      pathGeometry.setAttribute('color', new THREE.Float32BufferAttribute(pathColors, 3));
+      pathGeometry.setAttribute('uv', new THREE.Float32BufferAttribute(pathUvs, 2));
+      pathGeometry.setIndex(pathIndices);
+      pathGeometry.computeVertexNormals();
+      const walkingPath = new THREE.Mesh(
+        pathGeometry,
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 1,
+          side: THREE.DoubleSide
+        })
+      );
+      walkingPath.receiveShadow = true;
+      scene.add(walkingPath);
+
+      const facade = new THREE.Group();
+      facade.position.z = -10;
+      scene.add(facade);
+
+      const textureSize = 128;
+      const texturePixels = new Uint8Array(textureSize * textureSize * 4);
+      for (let y = 0; y < textureSize; y++) {
+        for (let x = 0; x < textureSize; x++) {
+          const grain = 0.94
+            + Math.sin(x * 1.91 + y * 0.17) * 0.021
+            + Math.sin(x * 0.39 + y * 0.73) * 0.018
+            + Math.sin(y * 0.12 + Math.sin(x * 0.1) * 0.8) * 0.01;
+          const value = Math.round(255 * THREE.MathUtils.clamp(grain, 0.84, 1));
+          const index = (y * textureSize + x) * 4;
+          texturePixels[index] = value;
+          texturePixels[index + 1] = Math.round(value * 0.975);
+          texturePixels[index + 2] = Math.round(value * 0.95);
+          texturePixels[index + 3] = 255;
+        }
+      }
+      const sandstoneTexture = new THREE.DataTexture(
+        texturePixels,
+        textureSize,
+        textureSize,
+        THREE.RGBAFormat
+      );
+      sandstoneTexture.colorSpace = THREE.SRGBColorSpace;
+      sandstoneTexture.wrapS = THREE.RepeatWrapping;
+      sandstoneTexture.wrapT = THREE.RepeatWrapping;
+      sandstoneTexture.repeat.set(2, 2);
+      sandstoneTexture.magFilter = THREE.LinearFilter;
+      sandstoneTexture.minFilter = THREE.LinearMipmapLinearFilter;
+      sandstoneTexture.generateMipmaps = true;
+      sandstoneTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+      sandstoneTexture.needsUpdate = true;
+
+      const sandstone = new THREE.MeshStandardMaterial({
+        color: 0xbf796c,
+        map: sandstoneTexture,
+        roughness: 0.94
+      });
+      const sandstoneLight = new THREE.MeshStandardMaterial({
+        color: 0xd99a84,
+        map: sandstoneTexture,
+        roughness: 0.9
+      });
+      const sandstonePale = new THREE.MeshStandardMaterial({
+        color: 0xe7b5a0,
+        map: sandstoneTexture,
+        roughness: 0.88
+      });
+      const sandstoneRose = new THREE.MeshStandardMaterial({
+        color: 0xaa6259,
+        map: sandstoneTexture,
+        roughness: 0.96
+      });
+      const shadowStone = new THREE.MeshStandardMaterial({ color: 0x7b4a45, roughness: 1 });
+      const darkDoor = new THREE.MeshStandardMaterial({ color: 0x38211d, roughness: 1 });
+
+      function addBlock(width, height, depth, x, y, z, material = sandstone) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        facade.add(mesh);
+        return mesh;
+      }
+
+      const wallShape = new THREE.Shape();
+      wallShape.moveTo(-8.1, 0);
+      wallShape.lineTo(8.1, 0);
+      wallShape.lineTo(8.1, 14.2);
+      wallShape.lineTo(-8.1, 14.2);
+      wallShape.closePath();
+      const wall = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(wallShape, {
+          depth: 1.15,
+          bevelEnabled: true,
+          bevelSegments: 2,
+          steps: 1,
+          bevelSize: 0.12,
+          bevelThickness: 0.08
+        }),
+        sandstone
+      );
+      wall.position.z = -0.45;
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      facade.add(wall);
+
+      addBlock(16.8, 0.34, 1.65, 0, 0.18, 0.12, sandstoneRose);
+      addBlock(16.1, 0.24, 1.5, 0, 0.48, 0.12, sandstoneLight);
+      addBlock(15.7, 0.2, 1.35, 0, 0.69, 0.08, sandstonePale);
+
+      const flutedShaftGeometry = (() => {
+        const radialSegments = 48;
+        const rows = [0, 0.035, 0.12, 0.88, 0.965, 1];
+        const positions = [];
+        const indices = [];
+        rows.forEach((y, row) => {
+          for (let i = 0; i < radialSegments; i++) {
+            const theta = (i / radialSegments) * Math.PI * 2;
+            const taper = 1 - y * 0.12;
+            const flute = Math.cos(theta * 16) * 0.028;
+            const radius = taper + flute;
+            positions.push(Math.cos(theta) * radius, y, Math.sin(theta) * radius);
+            if (row < rows.length - 1) {
+              const next = (i + 1) % radialSegments;
+              const lower = row * radialSegments + i;
+              const lowerNext = row * radialSegments + next;
+              const upper = (row + 1) * radialSegments + i;
+              const upperNext = (row + 1) * radialSegments + next;
+              indices.push(lower, upper, lowerNext, upper, upperNext, lowerNext);
+            }
+          }
+        });
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setIndex(indices);
+        geometry.computeVertexNormals();
+        return geometry;
+      })();
+
+      const capitalGeometry = new THREE.LatheGeometry([
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(0.72, 0),
+        new THREE.Vector2(0.88, 0.08),
+        new THREE.Vector2(0.84, 0.17),
+        new THREE.Vector2(0.62, 0.29),
+        new THREE.Vector2(0.73, 0.43),
+        new THREE.Vector2(0.94, 0.55),
+        new THREE.Vector2(1, 0.65),
+        new THREE.Vector2(0, 0.65)
+      ], 24);
+      const leafShape = new THREE.Shape();
+      leafShape.moveTo(0, 0);
+      leafShape.bezierCurveTo(-0.2, 0.14, -0.22, 0.4, 0, 0.58);
+      leafShape.bezierCurveTo(0.22, 0.4, 0.2, 0.14, 0, 0);
+      const leafGeometry = new THREE.ExtrudeGeometry(leafShape, {
+        depth: 0.035,
+        bevelEnabled: true,
+        bevelSegments: 1,
+        bevelSize: 0.018,
+        bevelThickness: 0.018
+      });
+      const columns = [];
+
+      function addColumn(x, baseY, z, height, radius) {
+        columns.push({ x, baseY, z, height, radius });
+      }
+
+      for (const x of [-6.9, -4.2, -1.45, 1.45, 4.2, 6.9]) {
+        addColumn(x, 0.82, 1.0, 6.15, 0.43);
+      }
+      for (const x of [-6.05, -4.05, 4.05, 6.05]) {
+        addColumn(x, 9.25, 1.0, 2.55, 0.31);
+      }
+      for (let i = 0; i < 5; i++) {
+        const theta = THREE.MathUtils.degToRad(-72 + i * 36);
+        addColumn(Math.sin(theta) * 1.63, 10.2, 1.18 + Math.cos(theta) * 0.78, 1.95, 0.23);
+      }
+
+      const columnShafts = new THREE.InstancedMesh(flutedShaftGeometry, sandstonePale, columns.length);
+      const columnBases = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(1, 1.18, 0.22, 24),
+        sandstoneLight,
+        columns.length
+      );
+      const columnCollars = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(1, 1.14, 0.14, 24),
+        sandstonePale,
+        columns.length
+      );
+      const columnCapitals = new THREE.InstancedMesh(capitalGeometry, sandstoneLight, columns.length);
+      const columnAbaci = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1, 0.13, 1),
+        sandstonePale,
+        columns.length
+      );
+      const leaves = new THREE.InstancedMesh(
+        leafGeometry,
+        sandstonePale,
+        columns.length * 8
+      );
+      const dummy = new THREE.Object3D();
+      let leafIndex = 0;
+
+      columns.forEach((column, index) => {
+        const { x, baseY, z, height, radius } = column;
+        const shaftBase = baseY + 0.25;
+        const top = shaftBase + height;
+        dummy.position.set(x, shaftBase + height / 2, z);
+        dummy.scale.set(radius, height, radius);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        columnShafts.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, baseY + 0.1, z);
+        dummy.scale.set(radius * 1.42, 0.2, radius * 1.42);
+        dummy.updateMatrix();
+        columnBases.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, baseY + 0.27, z);
+        dummy.scale.set(radius * 1.2, 0.13, radius * 1.2);
+        dummy.updateMatrix();
+        columnCollars.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, top - 0.65, z);
+        dummy.scale.set(radius * 1.5, 1, radius * 1.5);
+        dummy.updateMatrix();
+        columnCapitals.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, top + 0.055, z);
+        dummy.scale.set(radius * 1.62, 1, radius * 1.62);
+        dummy.updateMatrix();
+        columnAbaci.setMatrixAt(index, dummy.matrix);
+
+        for (let i = 0; i < 8; i++) {
+          const theta = (i / 8) * Math.PI * 2;
+          const leafRadius = radius * 1.2;
+          dummy.position.set(
+            x + Math.sin(theta) * leafRadius,
+            top - 0.61,
+            z + Math.cos(theta) * leafRadius
+          );
+          dummy.rotation.set(0, theta, 0);
+          dummy.scale.set(radius * 1.25, radius * 1.12, 1);
+          dummy.updateMatrix();
+          leaves.setMatrixAt(leafIndex++, dummy.matrix);
+        }
+      });
+
+      [columnShafts, columnBases, columnCollars, columnCapitals, columnAbaci, leaves].forEach(mesh => {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        facade.add(mesh);
+      });
+
+      addBlock(16.5, 0.35, 1.4, 0, 7.95, 0.62, sandstoneRose);
+      addBlock(17, 0.2, 1.65, 0, 8.24, 0.66, sandstonePale);
+      addBlock(15.5, 0.33, 1.25, 0, 8.55, 0.58, sandstoneLight);
+      addBlock(14.8, 0.22, 1.5, 0, 9.02, 0.52, sandstoneRose);
+
+      const dentils = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(0.24, 0.18, 0.34),
+        sandstonePale,
+        29
+      );
+      for (let i = 0; i < 29; i++) {
+        dummy.position.set(-7.25 + i * 0.52, 8.73, 1.31);
+        dummy.scale.set(1, 1, 1);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        dentils.setMatrixAt(i, dummy.matrix);
+      }
+      dentils.castShadow = true;
+      facade.add(dentils);
+
+      const doorRecess = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 4.55, 0.12),
+        shadowStone
+      );
+      doorRecess.position.set(0, 2.43, 0.83);
+      facade.add(doorRecess);
+      addBlock(0.34, 4.72, 0.42, -1.58, 2.48, 1.05, sandstonePale);
+      addBlock(0.34, 4.72, 0.42, 1.58, 2.48, 1.05, sandstonePale);
+      addBlock(3.55, 0.38, 0.55, 0, 4.82, 1.06, sandstoneLight);
+      addBlock(3.05, 0.16, 0.64, 0, 5.1, 1.08, sandstonePale);
+      addBlock(2.35, 3.35, 0.1, 0, 2.12, 1.13, darkDoor);
+      addBlock(1.9, 2.95, 0.08, 0, 2.05, 1.2, shadowStone);
+      addBlock(0.11, 2.72, 0.05, -0.78, 2.05, 1.26, sandstoneRose);
+      addBlock(0.11, 2.72, 0.05, 0.78, 2.05, 1.26, sandstoneRose);
+      addBlock(1.55, 0.08, 0.05, 0, 0.79, 1.26, sandstonePale);
+
+      function addArchedNiche(x) {
+        const shape = new THREE.Shape();
+        shape.moveTo(-0.78, 0);
+        shape.lineTo(-0.78, 2.1);
+        shape.quadraticCurveTo(0, 3.12, 0.78, 2.1);
+        shape.lineTo(0.78, 0);
+        shape.closePath();
+        const niche = new THREE.Mesh(
+          new THREE.ShapeGeometry(shape),
+          new THREE.MeshStandardMaterial({ color: 0x734139, roughness: 1, side: THREE.DoubleSide })
+        );
+        niche.position.set(x, 1.05, 0.78);
+        facade.add(niche);
+        addBlock(0.12, 2.25, 0.18, x - 0.88, 2.12, 0.91, sandstonePale);
+        addBlock(0.12, 2.25, 0.18, x + 0.88, 2.12, 0.91, sandstonePale);
+        addBlock(1.9, 0.16, 0.2, x, 1.0, 0.91, sandstoneLight);
+
+        const figure = new THREE.Mesh(
+          new THREE.SphereGeometry(0.19, 12, 8),
+          sandstoneLight
+        );
+        figure.scale.y = 1.55;
+        figure.position.set(x, 2.05, 0.94);
+        facade.add(figure);
+      }
+      addArchedNiche(-5.3);
+      addArchedNiche(5.3);
+
+      for (let i = 0; i < 5; i++) {
+        const step = new THREE.Mesh(
+          new THREE.BoxGeometry(4.5 - i * 0.18, 0.16, 0.46),
+          i % 2 === 0 ? sandstoneLight : sandstone
+        );
+        step.position.set(0, 0.08 + i * 0.16, 3.12 - i * 0.47);
+        step.receiveShadow = true;
+        facade.add(step);
+      }
+
+      addBlock(13.7, 0.35, 1.35, 0, 9.22, 0.62, sandstonePale);
+      addBlock(12.8, 2.5, 0.72, 0, 10.62, 0.34, sandstoneRose);
+      addBlock(13.9, 0.2, 1.4, 0, 9.45, 0.66, sandstoneLight);
+
+      const pedimentShape = new THREE.Shape();
+      pedimentShape.moveTo(-7.05, 0);
+      pedimentShape.lineTo(7.05, 0);
+      pedimentShape.lineTo(0, 3.25);
+      pedimentShape.closePath();
+      const pediment = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(pedimentShape, {
+          depth: 0.28,
+          bevelEnabled: true,
+          bevelSegments: 1,
+          steps: 1,
+          bevelSize: 0.07,
+          bevelThickness: 0.05
+        }),
+        sandstoneLight
+      );
+      pediment.position.set(0, 11.28, 0.8);
+      pediment.castShadow = true;
+      facade.add(pediment);
+
+      const pedimentOutline = new THREE.LineLoop(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(-7.05, 11.33, 1.13),
+          new THREE.Vector3(7.05, 11.33, 1.13),
+          new THREE.Vector3(0, 14.53, 1.13)
+        ]),
+        new THREE.LineBasicMaterial({ color: 0xf2bd91 })
+      );
+      facade.add(pedimentOutline);
+
+      const rosette = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.55, 0.62, 0.18, 20),
+        sandstoneRose
+      );
+      rosette.rotation.x = Math.PI / 2;
+      rosette.position.set(0, 12.35, 1.21);
+      facade.add(rosette);
+      const rosetteCenter = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 14, 10),
+        sandstonePale
+      );
+      rosetteCenter.position.set(0, 12.35, 1.34);
+      facade.add(rosetteCenter);
+
+      const tholosBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.88, 2.02, 0.32, 32),
+        sandstonePale
+      );
+      tholosBase.position.set(0, 9.78, 1.28);
+      tholosBase.castShadow = true;
+      facade.add(tholosBase);
+      const tholosDrum = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.5, 1.63, 1.56, 28),
+        sandstoneRose
+      );
+      tholosDrum.position.set(0, 10.68, 1.28);
+      tholosDrum.castShadow = true;
+      facade.add(tholosDrum);
+      const drumBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.7, 1.7, 0.18, 28),
+        sandstonePale
+      );
+      drumBand.position.set(0, 9.98, 1.28);
+      facade.add(drumBand);
+
+      const urnFoot = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.58, 0.34, 20),
+        sandstonePale
+      );
+      urnFoot.position.set(0, 12.02, 1.28);
+      facade.add(urnFoot);
+      const urnBody = new THREE.Mesh(
+        new THREE.SphereGeometry(0.43, 20, 14),
+        sandstonePale
+      );
+      urnBody.scale.y = 1.34;
+      urnBody.position.set(0, 12.55, 1.28);
+      facade.add(urnBody);
+      const urnNeck = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.19, 0.29, 0.42, 16),
+        sandstonePale
+      );
+      urnNeck.position.set(0, 13.08, 1.28);
+      facade.add(urnNeck);
+      const urnCap = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 14, 10),
+        sandstonePale
+      );
+      urnCap.scale.y = 0.6;
+      urnCap.position.set(0, 13.31, 1.28);
+      facade.add(urnCap);
+
+      const cornice = addBlock(13.8, 0.28, 1.45, 0, 12.74, 0.58, sandstonePale);
+      cornice.castShadow = true;
+
+      const monastery = new THREE.Group();
+      monastery.position.set(monasteryTarget.x, 0, monasteryTarget.z);
+      scene.add(monastery);
+
+      const monasteryRidges = [
+        [-21, -25, 15, 40, 16, 53],
+        [22, -27, 17, 42, 18, 54],
+        [-30, -32, 18, 35, 13, 49],
+        [31, -35, 20, 38, 15, 50],
+        [-45, -46, 20, 36, 16, 51],
+        [47, -43, 21, 39, 17, 52],
+        [-50, -65, 26, 44, 22, 41],
+        [50, -68, 24, 40, 21, 42],
+        [-84, -12, 27, 42, 20, 43],
+        [84, -10, 28, 46, 22, 44],
+        [-54, 40, 23, 39, 18, 45],
+        [56, 42, 24, 41, 20, 46],
+        [-15, -105, 34, 48, 25, 47],
+        [18, -108, 29, 43, 23, 48]
+      ];
+      monasteryRidges.forEach(([x, z, width, height, depth, seed]) => {
+        const ridge = new THREE.Mesh(createRidgeGeometry(width, height, depth, seed), ridgeMaterial);
+        ridge.position.set(x, -0.16, z);
+        ridge.castShadow = true;
+        ridge.receiveShadow = true;
+        monastery.add(ridge);
+      });
+
+      function monasteryPathCenter(z) {
+        const progress = THREE.MathUtils.clamp((z - 8) / 47, 0, 1);
+        return (
+          Math.sin(progress * Math.PI * 2.1) * 2.35
+          + Math.sin(progress * Math.PI * 4.8) * 0.48
+        ) * Math.sin(progress * Math.PI);
+      }
+
+      const monasteryPathSegments = 100;
+      const monasteryPathAcross = 4;
+      const monasteryPathPositions = [];
+      const monasteryPathColors = [];
+      const monasteryPathIndices = [];
+      const monasteryPathDark = new THREE.Color(0xa96553);
+      const monasteryPathLight = new THREE.Color(0xd5a17c);
+      const monasteryPathRow = monasteryPathAcross + 1;
+      for (let zi = 0; zi <= monasteryPathSegments; zi++) {
+        const progress = zi / monasteryPathSegments;
+        const z = 8 + progress * 47;
+        const center = monasteryPathCenter(z);
+        const halfPath = 2.05 + Math.sin(progress * Math.PI) * 0.22;
+        const elevation = 0.32 - progress * 0.18 + Math.sin(z * 0.23) * 0.07;
+        for (let xi = 0; xi <= monasteryPathAcross; xi++) {
+          const across = xi / monasteryPathAcross * 2 - 1;
+          const texture = 0.35 + 0.32 * (0.5 + 0.5 * Math.sin(z * 0.91 + xi * 2.6));
+          const color = monasteryPathDark.clone().lerp(monasteryPathLight, texture);
+          monasteryPathPositions.push(center + across * halfPath, elevation, z);
+          monasteryPathColors.push(color.r, color.g, color.b);
+        }
+      }
+      for (let zi = 0; zi < monasteryPathSegments; zi++) {
+        for (let xi = 0; xi < monasteryPathAcross; xi++) {
+          const a = zi * monasteryPathRow + xi;
+          const b = (zi + 1) * monasteryPathRow + xi;
+          const c = a + 1;
+          const d = b + 1;
+          monasteryPathIndices.push(a, c, b, b, c, d);
+        }
+      }
+      const monasteryPathGeometry = new THREE.BufferGeometry();
+      monasteryPathGeometry.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(monasteryPathPositions, 3)
+      );
+      monasteryPathGeometry.setAttribute(
+        'color',
+        new THREE.Float32BufferAttribute(monasteryPathColors, 3)
+      );
+      monasteryPathGeometry.setIndex(monasteryPathIndices);
+      monasteryPathGeometry.computeVertexNormals();
+      const monasteryPath = new THREE.Mesh(
+        monasteryPathGeometry,
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 1,
+          side: THREE.DoubleSide
+        })
+      );
+      monasteryPath.receiveShadow = true;
+      monastery.add(monasteryPath);
+
+      const monasteryWallShape = new THREE.Shape();
+      monasteryWallShape.moveTo(-12.2, 1.15);
+      monasteryWallShape.lineTo(12.2, 1.15);
+      monasteryWallShape.lineTo(12.2, 17.8);
+      monasteryWallShape.lineTo(10.2, 19.1);
+      monasteryWallShape.lineTo(-10.2, 19.1);
+      monasteryWallShape.lineTo(-12.2, 17.8);
+      monasteryWallShape.closePath();
+      const monasteryWall = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(monasteryWallShape, {
+          depth: 1.45,
+          bevelEnabled: true,
+          bevelSegments: 2,
+          steps: 1,
+          bevelSize: 0.14,
+          bevelThickness: 0.09
+        }),
+        sandstone
+      );
+      monasteryWall.position.z = -0.65;
+      monasteryWall.castShadow = true;
+      monasteryWall.receiveShadow = true;
+      monastery.add(monasteryWall);
+
+      function addMonasteryBlock(width, height, depth, x, y, z, material = sandstone) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        monastery.add(mesh);
+        return mesh;
+      }
+
+      addMonasteryBlock(25.2, 0.42, 2.05, 0, 1.08, 0.12, sandstoneRose);
+      addMonasteryBlock(24.4, 0.24, 1.85, 0, 1.38, 0.12, sandstonePale);
+      addMonasteryBlock(22.8, 0.27, 1.55, 0, 9.02, 0.58, sandstoneRose);
+      addMonasteryBlock(23.8, 0.22, 1.82, 0, 9.31, 0.65, sandstonePale);
+      addMonasteryBlock(21.3, 0.38, 1.5, 0, 9.62, 0.55, sandstoneLight);
+      addMonasteryBlock(19.2, 0.22, 1.5, 0, 13.34, 0.52, sandstoneRose);
+
+      const monasteryColumns = [];
+      for (const x of [-9.7, -5.8, -2.05, 2.05, 5.8, 9.7]) {
+        monasteryColumns.push({ x, baseY: 1.35, z: 1.08, height: 7.15, radius: 0.61 });
+      }
+      for (const x of [-8.7, -5.1, 5.1, 8.7]) {
+        monasteryColumns.push({ x, baseY: 9.55, z: 1.02, height: 3.2, radius: 0.4 });
+      }
+      for (let i = 0; i < 6; i++) {
+        const theta = THREE.MathUtils.degToRad(-72 + i * 28.8);
+        monasteryColumns.push({
+          x: Math.sin(theta) * 2.45,
+          baseY: 12.35,
+          z: 1.48 + Math.cos(theta) * 0.8,
+          height: 2.65,
+          radius: 0.29
+        });
+      }
+
+      const monasteryShafts = new THREE.InstancedMesh(
+        flutedShaftGeometry,
+        sandstonePale,
+        monasteryColumns.length
+      );
+      const monasteryBases = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(1, 1.18, 0.22, 24),
+        sandstoneLight,
+        monasteryColumns.length
+      );
+      const monasteryCollars = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(1, 1.14, 0.14, 24),
+        sandstonePale,
+        monasteryColumns.length
+      );
+      const monasteryCapitals = new THREE.InstancedMesh(
+        capitalGeometry,
+        sandstoneLight,
+        monasteryColumns.length
+      );
+      const monasteryAbaci = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1, 0.13, 1),
+        sandstonePale,
+        monasteryColumns.length
+      );
+      const monasteryLeaves = new THREE.InstancedMesh(
+        leafGeometry,
+        sandstonePale,
+        monasteryColumns.length * 8
+      );
+      let monasteryLeafIndex = 0;
+      monasteryColumns.forEach((column, index) => {
+        const { x, baseY, z, height, radius } = column;
+        const shaftBase = baseY + 0.25;
+        const top = shaftBase + height;
+        dummy.position.set(x, shaftBase + height / 2, z);
+        dummy.scale.set(radius, height, radius);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        monasteryShafts.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, baseY + 0.1, z);
+        dummy.scale.set(radius * 1.42, 0.2, radius * 1.42);
+        dummy.updateMatrix();
+        monasteryBases.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, baseY + 0.27, z);
+        dummy.scale.set(radius * 1.2, 0.13, radius * 1.2);
+        dummy.updateMatrix();
+        monasteryCollars.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, top - 0.65, z);
+        dummy.scale.set(radius * 1.5, 1, radius * 1.5);
+        dummy.updateMatrix();
+        monasteryCapitals.setMatrixAt(index, dummy.matrix);
+
+        dummy.position.set(x, top + 0.055, z);
+        dummy.scale.set(radius * 1.62, 1, radius * 1.62);
+        dummy.updateMatrix();
+        monasteryAbaci.setMatrixAt(index, dummy.matrix);
+
+        for (let i = 0; i < 8; i++) {
+          const theta = (i / 8) * Math.PI * 2;
+          dummy.position.set(
+            x + Math.sin(theta) * radius * 1.2,
+            top - 0.61,
+            z + Math.cos(theta) * radius * 1.2
+          );
+          dummy.rotation.set(0, theta, 0);
+          dummy.scale.set(radius * 1.25, radius * 1.12, 1);
+          dummy.updateMatrix();
+          monasteryLeaves.setMatrixAt(monasteryLeafIndex++, dummy.matrix);
+        }
+      });
+      [
+        monasteryShafts,
+        monasteryBases,
+        monasteryCollars,
+        monasteryCapitals,
+        monasteryAbaci,
+        monasteryLeaves
+      ].forEach(mesh => {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        monastery.add(mesh);
+      });
+
+      const monasteryEntrance = new THREE.Mesh(
+        new THREE.BoxGeometry(4.3, 5.05, 0.14),
+        shadowStone
+      );
+      monasteryEntrance.position.set(0, 4.12, 0.91);
+      monastery.add(monasteryEntrance);
+      addMonasteryBlock(0.42, 5.3, 0.48, -2.35, 4.18, 1.1, sandstonePale);
+      addMonasteryBlock(0.42, 5.3, 0.48, 2.35, 4.18, 1.1, sandstonePale);
+      addMonasteryBlock(5.15, 0.42, 0.62, 0, 6.78, 1.1, sandstoneLight);
+      addMonasteryBlock(3.55, 4.28, 0.1, 0, 3.65, 1.2, darkDoor);
+      addMonasteryBlock(2.94, 3.8, 0.08, 0, 3.45, 1.27, shadowStone);
+      addMonasteryBlock(0.12, 3.52, 0.05, -1.17, 3.4, 1.32, sandstoneRose);
+      addMonasteryBlock(0.12, 3.52, 0.05, 1.17, 3.4, 1.32, sandstoneRose);
+      addMonasteryBlock(2.4, 0.1, 0.05, 0, 1.54, 1.32, sandstonePale);
+
+      for (const x of [-8.8, 8.8]) {
+        const nicheShape = new THREE.Shape();
+        nicheShape.moveTo(-0.88, 0);
+        nicheShape.lineTo(-0.88, 2.8);
+        nicheShape.quadraticCurveTo(0, 3.9, 0.88, 2.8);
+        nicheShape.lineTo(0.88, 0);
+        nicheShape.closePath();
+        const niche = new THREE.Mesh(
+          new THREE.ShapeGeometry(nicheShape),
+          new THREE.MeshStandardMaterial({
+            color: 0x78443e,
+            roughness: 1,
+            side: THREE.DoubleSide
+          })
+        );
+        niche.position.set(x, 2.2, 0.8);
+        monastery.add(niche);
+      }
+
+      for (let i = 0; i < 8; i++) {
+        const step = new THREE.Mesh(
+          new THREE.BoxGeometry(7.7 - i * 0.22, 0.24, 0.82),
+          i % 2 === 0 ? sandstoneLight : sandstone
+        );
+        step.position.set(0, 0.16 + i * 0.19, 8.1 - i * 0.78);
+        step.castShadow = true;
+        step.receiveShadow = true;
+        monastery.add(step);
+      }
+
+      const theatre = new THREE.Group();
+      theatre.position.set(theatreTarget.x, 0, theatreTarget.z);
+      scene.add(theatre);
+
+      const theatreRidges = [
+        [0, -43, 28, 34, 20, 71],
+        [-52, -32, 19, 40, 18, 72],
+        [52, -34, 20, 42, 19, 73],
+        [-74, -12, 24, 37, 18, 74],
+        [75, -15, 25, 40, 20, 75]
+      ];
+      theatreRidges.forEach(([x, z, width, height, depth, seed]) => {
+        const ridge = new THREE.Mesh(createRidgeGeometry(width, height, depth, seed), ridgeMaterial);
+        ridge.position.set(x, -0.16, z);
+        ridge.castShadow = true;
+        ridge.receiveShadow = true;
+        theatre.add(ridge);
+      });
+
+      const arena = new THREE.Mesh(
+        new THREE.CircleGeometry(8.35, 48),
+        new THREE.MeshStandardMaterial({ color: 0x9d5e51, roughness: 1 })
+      );
+      arena.rotation.x = -Math.PI / 2;
+      arena.position.set(0, 0.12, 0.8);
+      arena.receiveShadow = true;
+      theatre.add(arena);
+
+      const seatingPositions = [];
+      const seatingColors = [];
+      const seatingSegments = 36;
+      const seatingRows = 12;
+      const seatBase = new THREE.Color(0xd19a7d);
+      function addSeatingQuad(a, b, c, d, color) {
+        for (const point of [a, b, c, a, c, d]) {
+          seatingPositions.push(point[0], point[1], point[2]);
+          seatingColors.push(color.r, color.g, color.b);
+        }
+      }
+
+      for (let row = 0; row < seatingRows; row++) {
+        const innerRadius = 8.8 + row;
+        const outerRadius = innerRadius + 0.96;
+        const topY = 0.38 + row * 0.38;
+        const bottomY = topY - 0.32;
+        const rowColor = seatBase.clone().multiplyScalar(0.94 + (row % 3) * 0.07);
+        for (let segment = 0; segment < seatingSegments; segment++) {
+          const start = (segment / seatingSegments) * Math.PI;
+          const end = ((segment + 1) / seatingSegments) * Math.PI;
+          const innerStart = [Math.cos(start) * innerRadius, topY, -Math.sin(start) * innerRadius];
+          const innerEnd = [Math.cos(end) * innerRadius, topY, -Math.sin(end) * innerRadius];
+          const outerStart = [Math.cos(start) * outerRadius, topY, -Math.sin(start) * outerRadius];
+          const outerEnd = [Math.cos(end) * outerRadius, topY, -Math.sin(end) * outerRadius];
+          const lowerInnerStart = [innerStart[0], bottomY, innerStart[2]];
+          const lowerInnerEnd = [innerEnd[0], bottomY, innerEnd[2]];
+          addSeatingQuad(innerStart, outerStart, outerEnd, innerEnd, rowColor);
+          addSeatingQuad(lowerInnerStart, innerStart, innerEnd, lowerInnerEnd, rowColor.clone().multiplyScalar(0.62));
+        }
+      }
+      const seatingGeometry = new THREE.BufferGeometry();
+      seatingGeometry.setAttribute('position', new THREE.Float32BufferAttribute(seatingPositions, 3));
+      seatingGeometry.setAttribute('color', new THREE.Float32BufferAttribute(seatingColors, 3));
+      seatingGeometry.computeVertexNormals();
+      const seating = new THREE.Mesh(
+        seatingGeometry,
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 1,
+          side: THREE.DoubleSide
+        })
+      );
+      seating.castShadow = true;
+      seating.receiveShadow = true;
+      theatre.add(seating);
+
+      const theatreApproach = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.2, 12, 1, 12),
+        new THREE.MeshStandardMaterial({ color: 0xb77b67, roughness: 1 })
+      );
+      theatreApproach.rotation.x = -Math.PI / 2;
+      theatreApproach.position.set(0, 0.04, 12);
+      theatreApproach.receiveShadow = true;
+      theatre.add(theatreApproach);
+
+      addMonasteryBlock(19.8, 2.9, 0.6, 0, 11.75, 0.35, sandstoneRose);
+      const monasteryPedimentShape = new THREE.Shape();
+      monasteryPedimentShape.moveTo(-10.8, 0);
+      monasteryPedimentShape.lineTo(10.8, 0);
+      monasteryPedimentShape.lineTo(0, 4.45);
+      monasteryPedimentShape.closePath();
+      const monasteryPediment = new THREE.Mesh(
+        new THREE.ExtrudeGeometry(monasteryPedimentShape, {
+          depth: 0.34,
+          bevelEnabled: true,
+          bevelSegments: 1,
+          steps: 1,
+          bevelSize: 0.08,
+          bevelThickness: 0.05
+        }),
+        sandstoneLight
+      );
+      monasteryPediment.position.set(0, 13.1, 0.78);
+      monasteryPediment.castShadow = true;
+      monastery.add(monasteryPediment);
+
+      const monasteryTholos = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.1, 2.35, 1.9, 28),
+        sandstoneRose
+      );
+      monasteryTholos.position.set(0, 13.72, 1.42);
+      monasteryTholos.castShadow = true;
+      monastery.add(monasteryTholos);
+      const monasteryUrn = new THREE.Mesh(
+        new THREE.SphereGeometry(0.62, 20, 14),
+        sandstonePale
+      );
+      monasteryUrn.scale.y = 1.35;
+      monasteryUrn.position.set(0, 15.26, 1.5);
+      monastery.add(monasteryUrn);
+      const monasteryUrnNeck = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.36, 0.55, 16),
+        sandstonePale
+      );
+      monasteryUrnNeck.position.set(0, 16.02, 1.5);
+      monastery.add(monasteryUrnNeck);
+      addMonasteryBlock(22.2, 0.3, 1.7, 0, 13.15, 0.7, sandstonePale);
+
+      const royalTombs = new THREE.Group();
+      royalTombs.position.set(royalTombsTarget.x, 0, royalTombsTarget.z);
+      scene.add(royalTombs);
+
+      const royalRidges = [
+        [0, -31, 37, 39, 22, 81],
+        [-47, -13, 25, 34, 18, 82],
+        [48, -15, 27, 37, 20, 83],
+        [-65, 11, 24, 31, 17, 84],
+        [66, 9, 25, 33, 18, 85]
+      ];
+      royalRidges.forEach(([x, z, width, height, depth, seed]) => {
+        const ridge = new THREE.Mesh(createRidgeGeometry(width, height, depth, seed), ridgeMaterial);
+        ridge.position.set(x, -0.16, z);
+        ridge.castShadow = true;
+        ridge.receiveShadow = true;
+        royalTombs.add(ridge);
+      });
+
+      const royalColumnBaseGeometry = new THREE.CylinderGeometry(1, 1.16, 1, 20);
+      function addRoyalTombColumn(tomb, x, baseY, height, radius) {
+        const shaft = new THREE.Mesh(flutedShaftGeometry, sandstonePale);
+        shaft.position.set(x, baseY + height / 2, 0.96);
+        shaft.scale.set(radius, height, radius);
+        shaft.castShadow = true;
+        shaft.receiveShadow = true;
+        tomb.add(shaft);
+
+        const base = new THREE.Mesh(royalColumnBaseGeometry, sandstoneLight);
+        base.position.set(x, baseY + 0.11, 0.96);
+        base.scale.set(radius * 1.42, 0.22, radius * 1.42);
+        base.castShadow = true;
+        tomb.add(base);
+
+        const capital = new THREE.Mesh(capitalGeometry, sandstoneLight);
+        capital.position.set(x, baseY + height - 0.18, 0.96);
+        capital.scale.set(radius * 1.38, 0.95, radius * 1.38);
+        capital.castShadow = true;
+        tomb.add(capital);
+      }
+
+      function addRoyalTomb({ name, x, z, width, height, style }) {
+        const tomb = new THREE.Group();
+        tomb.position.set(x, 0, z);
+        royalTombs.add(tomb);
+
+        const silhouette = new THREE.Shape();
+        silhouette.moveTo(-width / 2, 0);
+        silhouette.lineTo(width / 2, 0);
+        if (style === 'palace') {
+          silhouette.lineTo(width / 2, height - 3.2);
+          silhouette.lineTo(width / 2 - 1.4, height - 3.2);
+          silhouette.lineTo(width / 2 - 1.4, height - 1.4);
+          silhouette.lineTo(width / 2 - 3.2, height - 1.4);
+          silhouette.lineTo(width / 2 - 3.2, height);
+          silhouette.lineTo(-width / 2 + 3.2, height);
+          silhouette.lineTo(-width / 2 + 3.2, height - 1.4);
+          silhouette.lineTo(-width / 2 + 1.4, height - 1.4);
+          silhouette.lineTo(-width / 2 + 1.4, height - 3.2);
+          silhouette.lineTo(-width / 2, height - 3.2);
+        } else if (style === 'silk') {
+          silhouette.lineTo(width / 2, height - 1.2);
+          silhouette.lineTo(width / 2 - 1.1, height);
+          silhouette.lineTo(-width / 2 + 1.1, height);
+          silhouette.lineTo(-width / 2, height - 1.2);
+        } else {
+          silhouette.lineTo(width / 2, height - 2.4);
+          silhouette.lineTo(width / 2 - 1.8, height);
+          silhouette.lineTo(-width / 2 + 1.8, height);
+          silhouette.lineTo(-width / 2, height - 2.4);
+        }
+        silhouette.closePath();
+
+        const carvedMass = new THREE.Mesh(
+          new THREE.ExtrudeGeometry(silhouette, {
+            depth: 1.65,
+            bevelEnabled: true,
+            bevelSegments: 2,
+            steps: 1,
+            bevelSize: 0.13,
+            bevelThickness: 0.09
+          }),
+          sandstone
+        );
+        carvedMass.position.z = -0.88;
+        carvedMass.castShadow = true;
+        carvedMass.receiveShadow = true;
+        tomb.add(carvedMass);
+
+        function royalBlock(blockWidth, blockHeight, blockDepth, blockX, blockY, blockZ, material = sandstoneLight) {
+          const block = new THREE.Mesh(
+            new THREE.BoxGeometry(blockWidth, blockHeight, blockDepth),
+            material
+          );
+          block.position.set(blockX, blockY, blockZ);
+          block.castShadow = true;
+          block.receiveShadow = true;
+          tomb.add(block);
+          return block;
+        }
+
+        royalBlock(width + 0.5, 0.48, 2.1, 0, 0.25, 0.02, sandstoneRose);
+        royalBlock(width + 0.15, 0.22, 1.9, 0, 0.59, 0.05, sandstonePale);
+
+        const doorWidth = style === 'palace' ? 3.5 : style === 'silk' ? 2.4 : 3;
+        const doorHeight = style === 'palace' ? 6.4 : 5.6;
+        const doorwayShape = new THREE.Shape();
+        doorwayShape.moveTo(-doorWidth / 2, 0);
+        doorwayShape.lineTo(-doorWidth / 2, doorHeight * 0.78);
+        doorwayShape.quadraticCurveTo(-doorWidth / 2, doorHeight, 0, doorHeight);
+        doorwayShape.quadraticCurveTo(doorWidth / 2, doorHeight, doorWidth / 2, doorHeight * 0.78);
+        doorwayShape.lineTo(doorWidth / 2, 0);
+        doorwayShape.closePath();
+        const doorway = new THREE.Mesh(
+          new THREE.ShapeGeometry(doorwayShape),
+          new THREE.MeshStandardMaterial({ color: 0x38211d, roughness: 1, side: THREE.DoubleSide })
+        );
+        doorway.position.set(0, 0.62, 0.87);
+        tomb.add(doorway);
+        royalBlock(0.34, doorHeight * 0.82, 0.38, -doorWidth / 2 - 0.26, 0.62 + doorHeight * 0.41, 1.02, sandstonePale);
+        royalBlock(0.34, doorHeight * 0.82, 0.38, doorWidth / 2 + 0.26, 0.62 + doorHeight * 0.41, 1.02, sandstonePale);
+        royalBlock(doorWidth + 0.78, 0.28, 0.42, 0, doorHeight + 0.75, 1.02, sandstoneLight);
+
+        for (let step = 0; step < 3; step++) {
+          const stair = new THREE.Mesh(
+            new THREE.BoxGeometry(doorWidth + 1.35 + step * 0.48, 0.2, 0.52),
+            step % 2 === 0 ? sandstonePale : sandstoneLight
+          );
+          stair.position.set(0, 0.14 + step * 0.15, 1.25 + step * 0.5);
+          stair.castShadow = true;
+          stair.receiveShadow = true;
+          tomb.add(stair);
+        }
+
+        const corniceY = style === 'palace' ? [8.2, 16.2, height - 3.3] : [height - 3.2];
+        corniceY.forEach((y, index) => {
+          const bandWidth = width - index * 1.15;
+          royalBlock(bandWidth, 0.28, 1.95, 0, y, 0.02, index % 2 ? sandstonePale : sandstoneLight);
+          royalBlock(bandWidth - 0.5, 0.16, 1.45, 0, y + 0.23, 0.38, sandstoneRose);
+        });
+
+        if (style === 'silk') {
+          const stripeMaterials = [sandstoneRose, sandstoneLight, sandstonePale, sandstone];
+          for (let y = 2.4, stripe = 0; y < height - 1.6; y += 1.05, stripe++) {
+            royalBlock(width - 0.9 - Math.max(0, y - height + 5) * 0.55, 0.1, 0.12, 0, y, 0.86,
+              stripeMaterials[stripe % stripeMaterials.length]);
+          }
+        }
+
+        const columnSets = [];
+        if (style === 'urn') {
+          columnSets.push({ xs: [-4.25, -1.45, 1.45, 4.25], baseY: 0.82, height: 5.4, radius: 0.34 });
+        } else if (style === 'corinthian') {
+          columnSets.push({ xs: [-4.5, -1.5, 1.5, 4.5], baseY: 0.82, height: 6.4, radius: 0.36 });
+          columnSets.push({ xs: [-3.25, 3.25], baseY: 11.6, height: 4.3, radius: 0.27 });
+        } else if (style === 'palace') {
+          columnSets.push({ xs: [-6.4, -4.1, -1.75, 1.75, 4.1, 6.4], baseY: 0.82, height: 6.8, radius: 0.32 });
+        }
+        columnSets.forEach(({ xs, baseY, height: columnHeight, radius }) => {
+          xs.forEach(columnX => addRoyalTombColumn(tomb, columnX, baseY, columnHeight, radius));
+        });
+
+        if (style === 'urn' || style === 'corinthian') {
+          const pedimentWidth = style === 'urn' ? width - 2.2 : width - 2.7;
+          const pedimentHeight = style === 'urn' ? 2.6 : 2.9;
+          const pediment = new THREE.Shape();
+          pediment.moveTo(-pedimentWidth / 2, 0);
+          pediment.lineTo(pedimentWidth / 2, 0);
+          pediment.lineTo(0, pedimentHeight);
+          pediment.closePath();
+          const pedimentMesh = new THREE.Mesh(
+            new THREE.ExtrudeGeometry(pediment, {
+              depth: 0.48,
+              bevelEnabled: true,
+              bevelSegments: 1,
+              steps: 1,
+              bevelSize: 0.06,
+              bevelThickness: 0.04
+            }),
+            sandstonePale
+          );
+          pedimentMesh.position.set(0, height - pedimentHeight - 0.35, 0.74);
+          pedimentMesh.castShadow = true;
+          tomb.add(pedimentMesh);
+        }
+
+        if (style === 'urn') {
+          const urnBase = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.82, 0.36, 20), sandstoneLight);
+          urnBase.position.set(0, height + 0.05, 0.94);
+          tomb.add(urnBase);
+          const urn = new THREE.Mesh(new THREE.SphereGeometry(0.72, 20, 14), sandstonePale);
+          urn.scale.y = 1.34;
+          urn.position.set(0, height + 0.73, 0.94);
+          tomb.add(urn);
+          const urnNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.4, 0.5, 16), sandstonePale);
+          urnNeck.position.set(0, height + 1.58, 0.94);
+          tomb.add(urnNeck);
+        }
+
+        if (style === 'palace') {
+          for (const levelY of [10.1, 18.1]) {
+            for (const windowX of [-5.7, -2.85, 0, 2.85, 5.7]) {
+              const openingWidth = windowX === 0 ? 1.55 : 1.25;
+              royalBlock(openingWidth, 2.3, 0.12, windowX, levelY, 0.84, shadowStone);
+              royalBlock(openingWidth + 0.26, 0.16, 0.2, windowX, levelY - 1.2, 0.88, sandstonePale);
+            }
+          }
+        }
+
+        return { name, x, z, width, height };
+      }
+
+      const royalTombFacades = [
+        { name: 'Urn Tomb', x: -17, z: 0, width: 13, height: 20, style: 'urn' },
+        { name: 'Silk Tomb', x: -5.5, z: -2, width: 9.5, height: 17, style: 'silk' },
+        { name: 'Corinthian Tomb', x: 6.5, z: -1, width: 13, height: 22, style: 'corinthian' },
+        { name: 'Palace Tomb', x: 20, z: -3, width: 16.5, height: 25, style: 'palace' }
+      ];
+      royalTombFacades.forEach(addRoyalTomb);
+
+      const royalPromenade = new THREE.Mesh(
+        new THREE.PlaneGeometry(58, 3.8, 24, 2),
+        new THREE.MeshStandardMaterial({ color: 0xb77b67, roughness: 1 })
+      );
+      royalPromenade.rotation.x = -Math.PI / 2;
+      royalPromenade.position.set(2, 0.035, 8.3);
+      royalPromenade.receiveShadow = true;
+      royalTombs.add(royalPromenade);
+
+      royalTombFacades.forEach(({ x, width }) => {
+        const branchPath = new THREE.Mesh(
+          new THREE.PlaneGeometry(Math.min(width * 0.48, 4.2), 7.5),
+          new THREE.MeshStandardMaterial({ color: 0xc18a70, roughness: 1 })
+        );
+        branchPath.rotation.x = -Math.PI / 2;
+        branchPath.position.set(x, 0.045, 4.1);
+        branchPath.receiveShadow = true;
+        royalTombs.add(branchPath);
+      });
+
+      const royalPathPositions = [];
+      const royalPathColors = [];
+      const royalPathIndices = [];
+      const royalPathSegments = 36;
+      const royalPathAcross = 4;
+      const royalPathRow = royalPathAcross + 1;
+      const royalPathDark = new THREE.Color(0xa96553);
+      const royalPathLight = new THREE.Color(0xd5a17c);
+      for (let zi = 0; zi <= royalPathSegments; zi++) {
+        const progress = zi / royalPathSegments;
+        const z = 10.1 + progress * 28;
+        const centerX = 1 + Math.sin(progress * Math.PI * 2.15) * 2.7;
+        for (let xi = 0; xi <= royalPathAcross; xi++) {
+          const across = xi / royalPathAcross * 2 - 1;
+          const color = royalPathDark.clone().lerp(royalPathLight, 0.35 + 0.5 * ((zi + xi) % 4) / 3);
+          royalPathPositions.push(centerX + across * 2.05, 0.04 + Math.sin(z * 0.19) * 0.035, z);
+          royalPathColors.push(color.r, color.g, color.b);
+        }
+      }
+      for (let zi = 0; zi < royalPathSegments; zi++) {
+        for (let xi = 0; xi < royalPathAcross; xi++) {
+          const a = zi * royalPathRow + xi;
+          const b = (zi + 1) * royalPathRow + xi;
+          const c = a + 1;
+          const d = b + 1;
+          royalPathIndices.push(a, c, b, b, c, d);
+        }
+      }
+      const royalPathGeometry = new THREE.BufferGeometry();
+      royalPathGeometry.setAttribute('position', new THREE.Float32BufferAttribute(royalPathPositions, 3));
+      royalPathGeometry.setAttribute('color', new THREE.Float32BufferAttribute(royalPathColors, 3));
+      royalPathGeometry.setIndex(royalPathIndices);
+      royalPathGeometry.computeVertexNormals();
+      const royalApproach = new THREE.Mesh(
+        royalPathGeometry,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide })
+      );
+      royalApproach.receiveShadow = true;
+      royalTombs.add(royalApproach);
+
+      const colonnadeStreet = new THREE.Group();
+      colonnadeStreet.position.set(colonnadedTarget.x, 0, -25);
+      scene.add(colonnadeStreet);
+
+      const colonnadeRidges = [
+        [-58, -48, 20, 30, 16, 91],
+        [58, -52, 21, 32, 17, 92],
+        [-34, -128, 24, 34, 16, 95],
+        [34, -130, 25, 36, 17, 96]
+      ];
+      colonnadeRidges.forEach(([x, z, width, height, depth, seed]) => {
+        const ridge = new THREE.Mesh(createRidgeGeometry(width, height, depth, seed), ridgeMaterial);
+        ridge.position.set(x, -0.16, z);
+        ridge.castShadow = true;
+        ridge.receiveShadow = true;
+        colonnadeStreet.add(ridge);
+      });
+
+      const pavementPositions = [];
+      const pavementColors = [];
+      const pavementIndices = [];
+      const pavingDark = new THREE.Color(0x986552);
+      const pavingLight = new THREE.Color(0xd0a084);
+      const pavingRows = 74;
+      const pavingColumns = 10;
+      for (let row = 0; row < pavingRows; row++) {
+        const zFront = 49 - row * 2;
+        const zBack = zFront - 1.86;
+        for (let column = 0; column < pavingColumns; column++) {
+          const xLeft = -10 + column * 2 + 0.06;
+          const xRight = xLeft + 1.86;
+          const wobble = Math.sin(row * 2.71 + column * 1.37) * 0.035;
+          const tile = [
+            [xLeft, 0.09 + wobble, zFront],
+            [xRight, 0.09 - wobble * 0.6, zFront],
+            [xRight, 0.09 + wobble * 0.4, zBack],
+            [xLeft, 0.09 - wobble, zBack]
+          ];
+          const color = pavingDark.clone().lerp(
+            pavingLight,
+            0.24 + 0.52 * (0.5 + 0.5 * Math.sin(row * 1.73 + column * 2.19))
+          );
+          const first = pavementPositions.length / 3;
+          for (const point of tile) {
+            pavementPositions.push(point[0], point[1], point[2]);
+            pavementColors.push(color.r, color.g, color.b);
+          }
+          pavementIndices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+        }
+      }
+      const pavementGeometry = new THREE.BufferGeometry();
+      pavementGeometry.setAttribute('position', new THREE.Float32BufferAttribute(pavementPositions, 3));
+      pavementGeometry.setAttribute('color', new THREE.Float32BufferAttribute(pavementColors, 3));
+      pavementGeometry.setIndex(pavementIndices);
+      pavementGeometry.computeVertexNormals();
+      const pavement = new THREE.Mesh(
+        pavementGeometry,
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 1,
+          side: THREE.DoubleSide
+        })
+      );
+      pavement.receiveShadow = true;
+      colonnadeStreet.add(pavement);
+
+      const streetColumns = [];
+      for (let row = 0; row < 18; row++) {
+        const z = 45 - row * 8;
+        streetColumns.push({ x: -8.25, z }, { x: 8.25, z });
+      }
+      const streetColumnDummy = new THREE.Object3D();
+      const streetShafts = new THREE.InstancedMesh(
+        flutedShaftGeometry,
+        sandstonePale,
+        streetColumns.length
+      );
+      const streetBases = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(1, 1.16, 1, 20),
+        sandstoneLight,
+        streetColumns.length
+      );
+      const streetCollars = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(1, 1.14, 0.14, 20),
+        sandstonePale,
+        streetColumns.length
+      );
+      const streetCapitals = new THREE.InstancedMesh(
+        capitalGeometry,
+        sandstoneLight,
+        streetColumns.length
+      );
+      const streetAbaci = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1, 0.16, 1),
+        sandstonePale,
+        streetColumns.length
+      );
+      const streetLeaves = new THREE.InstancedMesh(
+        leafGeometry,
+        sandstonePale,
+        streetColumns.length * 8
+      );
+      let streetLeafIndex = 0;
+      streetColumns.forEach(({ x, z }, index) => {
+        const baseY = 0.2;
+        const columnHeight = 8.5;
+        const radius = 0.43;
+        const shaftBase = baseY + 0.22;
+        const top = shaftBase + columnHeight;
+
+        streetColumnDummy.position.set(x, shaftBase + columnHeight / 2, z);
+        streetColumnDummy.scale.set(radius, columnHeight, radius);
+        streetColumnDummy.updateMatrix();
+        streetShafts.setMatrixAt(index, streetColumnDummy.matrix);
+
+        streetColumnDummy.position.set(x, baseY + 0.11, z);
+        streetColumnDummy.scale.set(radius * 1.45, 0.22, radius * 1.45);
+        streetColumnDummy.updateMatrix();
+        streetBases.setMatrixAt(index, streetColumnDummy.matrix);
+
+        streetColumnDummy.position.set(x, baseY + 0.28, z);
+        streetColumnDummy.scale.set(radius * 1.2, 0.14, radius * 1.2);
+        streetColumnDummy.updateMatrix();
+        streetCollars.setMatrixAt(index, streetColumnDummy.matrix);
+
+        streetColumnDummy.position.set(x, top - 0.55, z);
+        streetColumnDummy.scale.set(radius * 1.48, 0.9, radius * 1.48);
+        streetColumnDummy.updateMatrix();
+        streetCapitals.setMatrixAt(index, streetColumnDummy.matrix);
+
+        streetColumnDummy.position.set(x, top + 0.08, z);
+        streetColumnDummy.scale.set(radius * 1.7, 1, radius * 1.7);
+        streetColumnDummy.updateMatrix();
+        streetAbaci.setMatrixAt(index, streetColumnDummy.matrix);
+
+        for (let leaf = 0; leaf < 8; leaf++) {
+          const theta = (leaf / 8) * Math.PI * 2;
+          streetColumnDummy.position.set(
+            x + Math.sin(theta) * radius * 1.2,
+            top - 0.5,
+            z + Math.cos(theta) * radius * 1.2
+          );
+          streetColumnDummy.rotation.set(0, theta, 0);
+          streetColumnDummy.scale.set(radius * 1.2, radius, 1);
+          streetColumnDummy.updateMatrix();
+          streetLeaves.setMatrixAt(streetLeafIndex++, streetColumnDummy.matrix);
+        }
+      });
+      [
+        streetShafts,
+        streetBases,
+        streetCollars,
+        streetCapitals,
+        streetAbaci,
+        streetLeaves
+      ].forEach(mesh => {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        colonnadeStreet.add(mesh);
+      });
+
+      for (const side of [-1, 1]) {
+        const architrave = new THREE.Mesh(
+          new THREE.BoxGeometry(1.05, 0.72, 145),
+          sandstoneLight
+        );
+        architrave.position.set(side * 8.25, 9.55, -23);
+        architrave.castShadow = true;
+        architrave.receiveShadow = true;
+        colonnadeStreet.add(architrave);
+      }
+
+      function addStreetRuin(side, z, width, height) {
+        const ruin = new THREE.Group();
+        ruin.position.set(side * 15, 0, z);
+        ruin.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        colonnadeStreet.add(ruin);
+
+        const wall = new THREE.Mesh(
+          new THREE.BoxGeometry(width, height, 1.25),
+          sandstone
+        );
+        wall.position.set(0, height / 2, -0.48);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        ruin.add(wall);
+
+        const opening = new THREE.Mesh(
+          new THREE.BoxGeometry(1.75, height * 0.55, 0.12),
+          darkDoor
+        );
+        opening.position.set(0, height * 0.29, 0.18);
+        ruin.add(opening);
+
+        const lintel = new THREE.Mesh(
+          new THREE.BoxGeometry(width + 0.7, 0.34, 1.65),
+          sandstonePale
+        );
+        lintel.position.set(0, height - 0.18, -0.08);
+        lintel.castShadow = true;
+        ruin.add(lintel);
+
+        for (const pillarX of [-width * 0.34, width * 0.34]) {
+          const pillar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.28, height * 0.62, 14),
+            sandstoneLight
+          );
+          pillar.position.set(pillarX, height * 0.31, 0.3);
+          pillar.castShadow = true;
+          ruin.add(pillar);
+        }
+      }
+      [-9, -38, -67, -94].forEach((z, index) => {
+        addStreetRuin(-1, z, index % 2 ? 6.2 : 7.5, 8.4 + (index % 2) * 1.2);
+        addStreetRuin(1, z - 10, index % 2 ? 7.1 : 6.4, 8.8 + (index % 2) * 0.8);
+      });
+
+      const colonnadeGate = new THREE.Group();
+      colonnadeGate.position.set(0, 0, -101);
+      colonnadeStreet.add(colonnadeGate);
+      for (const x of [-9, 9]) {
+        const gatePier = new THREE.Mesh(
+          new THREE.BoxGeometry(2.2, 10.4, 2.2),
+          sandstoneRose
+        );
+        gatePier.position.set(x, 5.2, 0);
+        gatePier.castShadow = true;
+        gatePier.receiveShadow = true;
+        colonnadeGate.add(gatePier);
+      }
+      const gateHeader = new THREE.Mesh(
+        new THREE.BoxGeometry(20, 1.25, 2.4),
+        sandstonePale
+      );
+      gateHeader.position.set(0, 10.2, 0);
+      gateHeader.castShadow = true;
+      colonnadeGate.add(gateHeader);
+
+      let dragging = false;
+      let previousX = 0;
+      let previousY = 0;
+      let lastFrame = 0;
+      const info = document.getElementById('info');
+      const tourButton = document.getElementById('tour');
+      const monasteryButton = document.getElementById('monastery');
+      const theatreButton = document.getElementById('theatre');
+      const royalTombsButton = document.getElementById('royaltombs');
+      const colonnadeButton = document.getElementById('colonnade');
+      let tourMode = false;
+      let tourWalking = false;
+      let streetPending = false;
+      let colonnadeMode = false;
+      let colonnadeWalking = false;
+      let colonnadeStartTime = 0;
+      let colonnadeStartZ =
+        destinationViews.colonnade.target.z - colonnadeStreet.position.z + destinationViews.colonnade.radius;
+      let colonnadeEndZ = -70;
+      let colonnadeZ = colonnadeStartZ;
+      let colonnadeYaw = 0;
+      let colonnadePitch = -0.045;
+      let tourStartTime = 0;
+      let tourStartZ = siqStartZ - 2;
+      let tourEndZ = 24;
+      let tourZ = tourStartZ;
+      let tourYaw = 0;
+      let tourPitch = -0.035;
+      const transitionLook = new THREE.Vector3();
+
+      function flyToDestination(name) {
+        const destination = destinationViews[name];
+        const fromPosition = camera.position.clone();
+        const fromDirection = camera.getWorldDirection(new THREE.Vector3());
+        const fromLook = fromPosition.clone().addScaledVector(fromDirection, 24);
+        transition = {
+          name,
+          startTime: performance.now(),
+          duration: 1900,
+          fromPosition,
+          fromLook,
+          toPosition: new THREE.Vector3(
+            destination.target.x,
+            destination.height,
+            destination.target.z + destination.radius
+          ),
+          toLook: destination.target.clone(),
+          radius: destination.radius,
+          height: destination.height,
+          fromFogNear: scene.fog.near,
+          fromFogFar: scene.fog.far,
+          toFogNear: name === 'theatre' || name === 'royaltombs' ? 110 : name === 'colonnade' ? 75 : 42,
+          toFogFar: name === 'theatre' || name === 'royaltombs' ? 240 : name === 'colonnade' ? 260 : 112
+        };
+        activeDestination = name;
+        tourMode = false;
+        tourWalking = false;
+        streetPending = name === 'colonnade';
+        colonnadeMode = false;
+        colonnadeWalking = false;
+        tourButton.setAttribute('aria-pressed', 'false');
+        info.textContent = `جاري الانتقال إلى ${destinationLabels[name]}...`;
+      }
+
+      function beginTour() {
+        const treasuryView = destinationViews.treasury;
+        activeDestination = 'treasury';
+        target.copy(treasuryView.target);
+        orbitRadius = treasuryView.radius;
+        cameraHeight = treasuryView.height;
+        angle = 0;
+        tourMode = true;
+        tourWalking = true;
+        tourStartTime = performance.now();
+        tourStartZ = siqStartZ - 2;
+        tourEndZ = 24;
+        tourZ = tourStartZ;
+        tourYaw = 0;
+        tourPitch = -0.035;
+        tourButton.setAttribute('aria-pressed', 'true');
+        info.textContent = 'اسحب الشاشة لاستكشاف السيق';
+      }
+
+      function beginColonnadeWalk() {
+        const streetView = destinationViews.colonnade;
+        target.copy(streetView.target);
+        colonnadeMode = true;
+        colonnadeWalking = true;
+        colonnadeStartTime = performance.now();
+        colonnadeStartZ = streetView.target.z - colonnadeStreet.position.z + streetView.radius;
+        colonnadeEndZ = -70;
+        colonnadeZ = colonnadeStartZ;
+        colonnadeYaw = 0;
+        colonnadePitch = -0.045;
+        info.textContent = 'تجوّل على طول شارع الأعمدة';
+      }
+
+      renderer.domElement.addEventListener('pointerdown', event => {
+        dragging = true;
+        previousX = event.clientX;
+        previousY = event.clientY;
+        renderer.domElement.setPointerCapture(event.pointerId);
+      });
+      renderer.domElement.addEventListener('pointermove', event => {
+        if (!dragging || transition) return;
+        const deltaX = event.clientX - previousX;
+        const deltaY = event.clientY - previousY;
+        if (tourMode) {
+          tourYaw -= deltaX * 0.005;
+          tourPitch = THREE.MathUtils.clamp(tourPitch - deltaY * 0.004, -0.55, 0.42);
+        } else if (colonnadeMode) {
+          colonnadeYaw -= deltaX * 0.005;
+          colonnadePitch = THREE.MathUtils.clamp(colonnadePitch - deltaY * 0.004, -0.5, 0.4);
+        } else {
+          angle -= deltaX * 0.006;
+          cameraHeight = THREE.MathUtils.clamp(cameraHeight + deltaY * 0.04, 3.2, 17);
+        }
+        previousX = event.clientX;
+        previousY = event.clientY;
+      });
+      renderer.domElement.addEventListener('pointerup', () => { dragging = false; });
+      renderer.domElement.addEventListener('pointercancel', () => { dragging = false; });
+
+      document.getElementById('left').addEventListener('click', () => {
+        if (transition) return;
+        if (tourMode) tourYaw -= 0.2;
+        else if (colonnadeMode) colonnadeYaw -= 0.2;
+        else angle -= 0.25;
+      });
+      document.getElementById('right').addEventListener('click', () => {
+        if (transition) return;
+        if (tourMode) tourYaw += 0.2;
+        else if (colonnadeMode) colonnadeYaw += 0.2;
+        else angle += 0.25;
+      });
+      document.getElementById('home').addEventListener('click', () => {
+        tourPending = false;
+        flyToDestination('treasury');
+      });
+      tourButton.addEventListener('click', () => {
+        if (activeDestination !== 'treasury' || transition) {
+          tourPending = true;
+          flyToDestination('treasury');
+        } else {
+          beginTour();
+        }
+      });
+      monasteryButton.addEventListener('click', () => {
+        tourPending = false;
+        flyToDestination('monastery');
+      });
+      theatreButton.addEventListener('click', () => {
+        tourPending = false;
+        flyToDestination('theatre');
+      });
+      royalTombsButton.addEventListener('click', () => {
+        tourPending = false;
+        flyToDestination('royaltombs');
+      });
+      colonnadeButton.addEventListener('click', () => {
+        tourPending = false;
+        flyToDestination('colonnade');
+      });
+
+      function animate(time) {
+        requestAnimationFrame(animate);
+        if (time - lastFrame < (isMobile ? 1000 / 30 : 1000 / 60)) return;
+        lastFrame = time;
+        if (transition) {
+          const flight = transition;
+          const progress = THREE.MathUtils.clamp((time - flight.startTime) / flight.duration, 0, 1);
+          const eased = progress * progress * (3 - 2 * progress);
+          camera.position.lerpVectors(flight.fromPosition, flight.toPosition, eased);
+          transitionLook.lerpVectors(flight.fromLook, flight.toLook, eased);
+          scene.fog.near = THREE.MathUtils.lerp(flight.fromFogNear, flight.toFogNear, eased);
+          scene.fog.far = THREE.MathUtils.lerp(flight.fromFogFar, flight.toFogFar, eased);
+          camera.lookAt(transitionLook);
+          if (progress === 1) {
+            target.copy(flight.toLook);
+            orbitRadius = flight.radius;
+            cameraHeight = flight.height;
+            angle = 0;
+            activeDestination = flight.name;
+            transition = null;
+            info.textContent = 'اسحب الشاشة لتحريك الكاميرا';
+            if (tourPending) {
+              tourPending = false;
+              beginTour();
+            } else if (streetPending) {
+              streetPending = false;
+              beginColonnadeWalk();
+            }
+          }
+        } else if (tourMode) {
+          if (tourWalking) {
+            const progress = THREE.MathUtils.clamp((time - tourStartTime) / 14000, 0, 1);
+            const eased = progress * progress * (3 - 2 * progress);
+            tourZ = THREE.MathUtils.lerp(tourStartZ, tourEndZ, eased);
+            if (progress === 1) tourWalking = false;
+          }
+          const x = siqCenterAt(tourZ);
+          camera.position.set(x, 5.4, tourZ);
+          const horizontal = Math.cos(tourPitch);
+          camera.lookAt(
+            x + Math.sin(tourYaw) * horizontal,
+            5.4 + Math.sin(tourPitch),
+            tourZ - Math.cos(tourYaw) * horizontal
+          );
+        } else if (colonnadeMode) {
+          if (colonnadeWalking) {
+            const progress = THREE.MathUtils.clamp((time - colonnadeStartTime) / 30000, 0, 1);
+            const eased = progress * progress * (3 - 2 * progress);
+            colonnadeZ = THREE.MathUtils.lerp(colonnadeStartZ, colonnadeEndZ, eased);
+            if (progress === 1) colonnadeWalking = false;
+          }
+          const x = colonnadedTarget.x + Math.sin(colonnadeZ * 0.025) * 0.3;
+          const z = colonnadeStreet.position.z + colonnadeZ;
+          const horizontal = Math.cos(colonnadePitch);
+          camera.position.set(x, 5.7, z);
+          camera.lookAt(
+            x + Math.sin(colonnadeYaw) * horizontal,
+            5.7 + Math.sin(colonnadePitch),
+            z - Math.cos(colonnadeYaw) * horizontal
+          );
+        } else {
+          camera.position.set(
+            target.x + Math.sin(angle) * orbitRadius,
+            cameraHeight,
+            target.z + Math.cos(angle) * orbitRadius
+          );
+          camera.lookAt(target.x, target.y, target.z);
+        }
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(animate);
+
+      window.addEventListener('resize', () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setPixelRatio(pixelRatio());
+        renderer.setSize(innerWidth, innerHeight);
+      });
+    }
+  </script>
+</body>
+</html>
