@@ -149,9 +149,12 @@ let GLTFLoader;
       let playerCharacter = null;
       let characterMixer = null;
 
-const characterLoader = new GLTFLoader();
+const characterLoader = typeof GLTFLoader !== 'undefined'
+  ? new GLTFLoader()
+  : null;
 
-characterLoader.load(
+if (characterLoader) {
+  characterLoader.load(
   './mint-animated-arab-man-in-thobe.glb',
   (gltf) => {
     const character = gltf.scene;
@@ -178,6 +181,7 @@ characterLoader.load(
   undefined,
   (error) => console.error('Character loading error:', error)
 );
+} 
       scene.background = new THREE.Color(0xd8a08f);
       scene.fog = new THREE.Fog(0xd8a08f, 42, 112);
 
