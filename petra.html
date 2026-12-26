@@ -182,8 +182,32 @@ if (characterLoader) {
   (error) => console.error('Character loading error:', error)
 );
 } 
-      scene.background = new THREE.Color(0xd8a08f);
-      scene.fog = new THREE.Fog(0xd8a08f, 42, 112);
+      const horizonColor = new THREE.Color(0xdcb4a0);
+      const zenithColor = new THREE.Color(0x739ab3);
+      const skyWidth = 128;
+      const skyHeight = 64;
+      const skyPixels = new Uint8Array(skyWidth * skyHeight * 4);
+      const skyColor = new THREE.Color();
+      for (let y = 0; y < skyHeight; y++) {
+        const elevation = Math.max(0, (y / (skyHeight - 1) - 0.5) * 2);
+        skyColor.copy(horizonColor).lerp(zenithColor, Math.pow(elevation, 0.7));
+        skyColor.convertLinearToSRGB();
+        for (let x = 0; x < skyWidth; x++) {
+          const index = (y * skyWidth + x) * 4;
+          skyPixels[index] = Math.round(skyColor.r * 255);
+          skyPixels[index + 1] = Math.round(skyColor.g * 255);
+          skyPixels[index + 2] = Math.round(skyColor.b * 255);
+          skyPixels[index + 3] = 255;
+        }
+      }
+      const skyTexture = new THREE.DataTexture(skyPixels, skyWidth, skyHeight, THREE.RGBAFormat);
+      skyTexture.mapping = THREE.EquirectangularReflectionMapping;
+      skyTexture.colorSpace = THREE.SRGBColorSpace;
+      skyTexture.magFilter = THREE.LinearFilter;
+      skyTexture.minFilter = THREE.LinearFilter;
+      skyTexture.needsUpdate = true;
+      scene.background = skyTexture;
+      scene.fog = new THREE.Fog(horizonColor, 50, 135);
 
       const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.1, 220);
       const treasuryTarget = new THREE.Vector3(0, 7.1, -10);
@@ -228,11 +252,15 @@ if (characterLoader) {
       renderer.shadowMap.type = isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
       document.getElementById('app').appendChild(renderer.domElement);
 
-      scene.add(new THREE.HemisphereLight(0xffeadf, 0x703d3a, 1.8));
-      scene.add(new THREE.AmbientLight(0xffc9b8, 0.4));
+      scene.add(new THREE.HemisphereLight(0xffebdc, 0x703d3a, 1.65));
+      scene.add(new THREE.AmbientLight(0xffd5c1, 0.34));
 
-      const sun = new THREE.DirectionalLight(0xffd2b7, 2.75);
-      sun.position.set(-18, 27, 16);
+      const sun = new THREE.DirectionalLight(0xffd2ad, 2.85);
+      const sunOffset = new THREE.Vector3(-45, 67.5, 40);
+      const shadowFocus = new THREE.Vector3();
+      sun.position.copy(treasuryTarget).add(sunOffset);
+      sun.target.position.copy(treasuryTarget);
+      scene.add(sun.target);
       sun.castShadow = true;
       const shadowMapSize = isMobile ? 512 : 768;
       sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
@@ -243,7 +271,7 @@ if (characterLoader) {
       sun.shadow.bias = -0.00025;
       sun.shadow.normalBias = 0.035;
       scene.add(sun);
-      const canyonFill = new THREE.DirectionalLight(0xffd7c8, 0.55);
+      const canyonFill = new THREE.DirectionalLight(0xffddcb, 0.5);
       canyonFill.position.set(12, 18, 8);
       scene.add(canyonFill);
 
@@ -841,7 +869,7 @@ if (characterLoader) {
       });
 
       [columnShafts, columnBases, columnCollars, columnCapitals, columnAbaci, leaves].forEach(mesh => {
-        mesh.castShadow = true;
+        mesh.castShadow = !isMobile || mesh !== leaves;
         mesh.receiveShadow = true;
         mesh.instanceMatrix.needsUpdate = true;
         facade.add(mesh);
@@ -1525,7 +1553,7 @@ if (characterLoader) {
             material
           );
           block.position.set(blockX, blockY, blockZ);
-          block.castShadow = true;
+          block.castShadow = !isMobile;
           block.receiveShadow = true;
           tomb.add(block);
           return block;
@@ -1867,7 +1895,7 @@ if (characterLoader) {
         streetAbaci,
         streetLeaves
       ].forEach(mesh => {
-        mesh.castShadow = true;
+        mesh.castShadow = !isMobile || mesh !== streetLeaves;
         mesh.receiveShadow = true;
         mesh.instanceMatrix.needsUpdate = true;
         colonnadeStreet.add(mesh);
@@ -2001,8 +2029,8 @@ if (characterLoader) {
           height: destination.height,
           fromFogNear: scene.fog.near,
           fromFogFar: scene.fog.far,
-          toFogNear: name === 'theatre' || name === 'royaltombs' ? 110 : name === 'colonnade' ? 75 : 42,
-          toFogFar: name === 'theatre' || name === 'royaltombs' ? 240 : name === 'colonnade' ? 260 : 112
+          toFogNear: name === 'theatre' || name === 'royaltombs' ? 130 : name === 'colonnade' ? 90 : 50,
+          toFogFar: name === 'theatre' || name === 'royaltombs' || name === 'colonnade' ? 210 : 135
         };
         activeDestination = name;
         tourMode = false;
@@ -2275,6 +2303,15 @@ mapPanel.querySelector('[data-tour]').addEventListener('click', () => {
           );
           camera.lookAt(target.x, target.y, target.z);
         }
+        if (transition) {
+          shadowFocus.copy(transitionLook);
+        } else if (tourMode || colonnadeMode) {
+          shadowFocus.set(camera.position.x, 3, camera.position.z - 10);
+        } else {
+          shadowFocus.copy(target);
+        }
+        sun.target.position.copy(shadowFocus);
+        sun.position.copy(shadowFocus).add(sunOffset);
         renderer.render(scene, camera);
       }
       requestAnimationFrame(animate);
