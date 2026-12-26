@@ -302,10 +302,11 @@ if (characterLoader) {
         const colors = [];
         const indices = [];
         const rockTones = [
-          new THREE.Color(0x813e3f),
-          new THREE.Color(0x9e514b),
-          new THREE.Color(0xb86759)
+          new THREE.Color(0x8e4a43),
+          new THREE.Color(0xb96e5c),
+          new THREE.Color(0xd99a7c)
         ];
+        const rockColor = new THREE.Color();
 
         levels.forEach(([yRatio, radius], ring) => {
           for (let i = 0; i < segments; i++) {
@@ -317,10 +318,14 @@ if (characterLoader) {
               height * yRatio + Math.sin(seed + i * 1.9) * height * 0.012,
               Math.sin(theta) * depth * r
             );
-            const tone = rockTones[(i + ring + Math.floor(seed)) % rockTones.length];
-            const light = 0.82 + 0.2 * Math.sin(theta * 2 + seed) + ring * 0.018;
-            const color = tone.clone().multiplyScalar(THREE.MathUtils.clamp(light, 0.68, 1.12));
-            colors.push(color.r, color.g, color.b);
+            const strata = 0.5 + 0.5 * Math.sin(
+              yRatio * 16 + seed * 0.35 + Math.sin(theta * 3 + seed) * 0.22
+            );
+            const light = 0.86 + 0.1 * Math.sin(theta * 2 + seed) + yRatio * 0.12;
+            rockColor.copy(rockTones[0]).lerp(rockTones[1], 0.35 + strata * 0.5);
+            rockColor.lerp(rockTones[2], yRatio * 0.2 + strata * 0.12);
+            rockColor.multiplyScalar(light);
+            colors.push(rockColor.r, rockColor.g, rockColor.b);
           }
         });
 
@@ -408,15 +413,18 @@ if (characterLoader) {
 
           for (let yi = 0; yi <= heightSegments; yi++) {
             const vertical = yi / heightSegments;
-            const strata = 0.5 + 0.5 * Math.sin(z * 0.46 + vertical * 18 + Math.sin(z * 0.2) * 1.5);
-            const grain = Math.sin(z * 1.3 + vertical * 8 + side) * 0.08;
-            const color = canyonDark.clone().lerp(canyonLight, 0.28 + strata * 0.35 + grain);
-            color.multiplyScalar(0.98 + vertical * 0.12);
+            const strata = 0.5 + 0.5 * Math.sin(
+              vertical * wallHeight * 0.42 + Math.sin(z * 0.16 + side) * 0.65
+            );
+            const grain = Math.sin(z * 0.9 + vertical * 7 + side) * 0.045;
+            const color = canyonDark.clone().lerp(canyonLight, 0.25 + strata * 0.38 + grain);
+            color.multiplyScalar(0.94 + vertical * 0.16);
 
             const roughness = Math.sin(z * 0.76 + vertical * 4.2 + side) * 0.68
               + Math.sin(z * 1.61 - vertical * 6.4) * 0.3;
+            const erosion = (0.5 + 0.5 * Math.sin(z * 0.37 + vertical * 9 + side)) * 0.18 * vertical;
             const x = center + side * (
-              halfWidth + edgeNoise + vertical * vertical * 2.15 + roughness * vertical
+              halfWidth + edgeNoise + vertical * vertical * 2.15 + roughness * vertical + erosion
             );
             const y = vertical * wallHeight
               + Math.sin(z * 0.58 + vertical * 5 + side) * 0.32 * vertical;
