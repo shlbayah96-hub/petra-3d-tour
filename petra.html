@@ -2194,8 +2194,58 @@ mapPanel.querySelector('[data-tour]').addEventListener('click', () => {
         camera.updateProjectionMatrix();
         renderer.setPixelRatio(pixelRatio());
         renderer.setSize(innerWidth, innerHeight);
-      });
-    }
+      })؛
+     const joystick = document.getElementById('joystick');
+const knob = document.getElementById('joystick-knob');
+
+let joystickPointer = null;
+
+function updateJoystick(e) {
+  const rect = joystick.getBoundingClientRect();
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+
+  let dx = e.clientX - centerX;
+  let dy = e.clientY - centerY;
+
+  const max = 35;
+  const distance = Math.hypot(dx, dy);
+
+  if (distance > max) {
+    dx = dx / distance * max;
+    dy = dy / distance * max;
+  }
+
+  knob.style.left = (36 + dx) + 'px';
+  knob.style.top = (36 + dy) + 'px';
+
+  moveRight = dx / max;
+  moveForward = -dy / max;
+}
+
+joystick.addEventListener('pointerdown', (e) => {
+  joystickPointer = e.pointerId;
+  joystick.setPointerCapture(e.pointerId);
+  updateJoystick(e);
+});
+
+joystick.addEventListener('pointermove', (e) => {
+  if (e.pointerId === joystickPointer) {
+    updateJoystick(e);
+  }
+});
+
+function resetJoystick() {
+  joystickPointer = null;
+  moveForward = 0;
+  moveRight = 0;
+  knob.style.left = '34px';
+  knob.style.top = '34px';
+}
+
+joystick.addEventListener('pointerup', resetJoystick);
+joystick.addEventListener('pointercancel', resetJoystick);    } 
   </script>
+
 </body>
 </html>
