@@ -146,6 +146,7 @@ let GLTFLoader;
     function initializeScene(THREE) {
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || innerWidth < 700;
       const scene = new THREE.Scene();
+      let playerCharacter = null;
       let characterMixer = null;
 
 const characterLoader = new GLTFLoader();
@@ -154,6 +155,7 @@ characterLoader.load(
   './mint-animated-arab-man-in-thobe.glb',
   (gltf) => {
     const character = gltf.scene;
+    playerCharacter = character;
 
     const box = new THREE.Box3().setFromObject(character);
     const size = box.getSize(new THREE.Vector3());
@@ -2120,7 +2122,10 @@ mapPanel.querySelector('[data-tour]').addEventListener('click', () => {
       function animate(time) {
         requestAnimationFrame(animate);
         if (time - lastFrame < (isMobile ? 1000 / 30 : 1000 / 60)) return;
-   const delta = Math.min((time - lastFrame) / 1000, 0.1);     lastFrame = time; if (characterMixer) characterMixer.update(delta);
+   const delta = Math.min((time - lastFrame) / 1000, 0.1);     lastFrame = time; if (characterMixer) characterMixer.update(delta); if (playerCharacter && (moveForward !== 0 || moveRight !== 0)) {
+  playerCharacter.position.z -= moveForward * 0.12;
+  playerCharacter.position.x += moveRight * 0.12;
+}
         if (transition) {
           const flight = transition;
           const progress = THREE.MathUtils.clamp((time - flight.startTime) / flight.duration, 0, 1);
@@ -2199,52 +2204,56 @@ mapPanel.querySelector('[data-tour]').addEventListener('click', () => {
 const knob = document.getElementById('joystick-knob');
 
 let joystickPointer = null;
+let moveForward = 0;
+let moveRight = 0;
 
-function updateJoystick(e) {
-  const rect = joystick.getBoundingClientRect();
-  const centerX = rect.left + rect.width / 2;
-  const centerY = rect.top + rect.height / 2;
+if (joystick && knob) {
+  function updateJoystick(e) {
+    const rect = joystick.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
 
-  let dx = e.clientX - centerX;
-  let dy = e.clientY - centerY;
+    let dx = e.clientX - centerX;
+    let dy = e.clientY - centerY;
 
-  const max = 35;
-  const distance = Math.hypot(dx, dy);
+    const max = 35;
+    const distance = Math.hypot(dx, dy);
 
-  if (distance > max) {
-    dx = dx / distance * max;
-    dy = dy / distance * max;
-  }
+    if (distance > max) {
+      dx = dx / distance * max;
+      dy = dy / distance * max;
+    }
 
-  knob.style.left = (36 + dx) + 'px';
-  knob.style.top = (36 + dy) + 'px';
+    knob.style.left = (36 + dx) + 'px';
+knob.style.top = (36 + dy) + 'px';
 
-  moveRight = dx / max;
-  moveForward = -dy / max;
-}
+moveForward = -dy / 35;
+moveRight = dx / 35;
+  } 
 
-joystick.addEventListener('pointerdown', (e) => {
-  joystickPointer = e.pointerId;
-  joystick.setPointerCapture(e.pointerId);
-  updateJoystick(e);
-});
-
-joystick.addEventListener('pointermove', (e) => {
-  if (e.pointerId === joystickPointer) {
+  joystick.addEventListener('pointerdown', (e) => {
+    joystickPointer = e.pointerId;
+    joystick.setPointerCapture(e.pointerId);
     updateJoystick(e);
-  }
-});
+  });
 
-function resetJoystick() {
+  joystick.addEventListener('pointermove', (e) => {
+    if (e.pointerId === joystickPointer) {
+      updateJoystick(e);
+    }
+  });
+
+  function resetJoystick() {
   joystickPointer = null;
-  moveForward = 0;
-  moveRight = 0;
   knob.style.left = '34px';
   knob.style.top = '34px';
+  moveForward = 0;
+  moveRight = 0;
 }
 
-joystick.addEventListener('pointerup', resetJoystick);
-joystick.addEventListener('pointercancel', resetJoystick);    } 
+  joystick.addEventListener('pointerup', resetJoystick);
+  joystick.addEventListener('pointercancel', resetJoystick);
+}
   </script>
 
 </body>
